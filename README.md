@@ -1,1 +1,1 @@
-# cedge-ai-lab
+# edge-ai-lab
