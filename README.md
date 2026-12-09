@@ -100,9 +100,6 @@ make verify
 
 `make bootstrap` runs `host`, `vms` and `k8s` in one go.
 
-Until the umbrella branch is merged into `main`, point the bootstrap at it:
-`cd ansible && ANSIBLE_CONFIG=$PWD/ansible.cfg ansible-playbook playbooks/k8s.yml -e gitops_revision=feat/lab-bootstrap`
-
 ## Day-to-day management
 
 | Task | Command or URL |
