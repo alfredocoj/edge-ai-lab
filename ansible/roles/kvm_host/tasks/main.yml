@@ -1,0 +1,168 @@
+---
+- name: Install KVM and libvirt
+  ansible.builtin.apt:
+    name: "{{ kvm_packages }}"
+    state: present
+
+- name: Enable and start libvirtd
+  ansible.builtin.systemd:
+    name: libvirtd
+    enabled: true
+    state: started
+
+- name: Add the admin user to the libvirt group
+  ansible.builtin.user:
+    name: "{{ lab_admin_user }}"
+    groups: libvirt
+    append: true
+
+- name: Detect the interface carrying the default route
+  ansible.builtin.command: ip -4 route show default
+  register: kvm_default_route
+  changed_when: false
+
+- name: Set the physical interface fact
+  ansible.builtin.set_fact:
+    kvm_phys_iface: "{{ (kvm_default_route.stdout.split() | select('equalto','dev') | list | length > 0) | ternary(kvm_default_route.stdout.split()[kvm_default_route.stdout.split().index('dev') + 1], 'eth0') }}"
+
+- name: Check whether NetworkManager is managing the network
+  ansible.builtin.command: systemctl is-active NetworkManager
+  register: kvm_nm_state
+  changed_when: false
+  failed_when: false
+
+- name: Detect an existing bridge
+  ansible.builtin.command: ip -4 addr show {{ kvm_bridge_name }}
+  register: kvm_bridge_state
+  changed_when: false
+  failed_when: false
+
+- name: Create the bridge with NetworkManager
+  when:
+    - kvm_create_bridge | bool
+    - kvm_nm_state.stdout | trim == 'active'
+    - kvm_bridge_state.rc != 0
+  block:
+    - name: Add the bridge connection
+      ansible.builtin.command: >-
+        nmcli connection add type bridge ifname {{ kvm_bridge_name }}
+        con-name {{ kvm_bridge_name }} ipv4.method manual
+        ipv4.addresses {{ lab_host_ip }}/24 ipv4.gateway {{ lab_gateway }}
+        ipv4.dns "1.1.1.1 8.8.8.8" ipv6.method ignore
+        bridge.stp no
+      register: kvm_nm_bridge
+      failed_when: kvm_nm_bridge.rc != 0 and 'already exists' not in kvm_nm_bridge.stderr
+
+    - name: Bind the physical interface to the bridge
+      ansible.builtin.command: >-
+        nmcli connection add type ethernet ifname {{ kvm_phys_iface }}
+        con-name {{ kvm_bridge_name }}-slave master {{ kvm_bridge_name }}
+      register: kvm_nm_slave
+      failed_when: kvm_nm_slave.rc != 0 and 'already exists' not in kvm_nm_slave.stderr
+
+    - name: Bring the bridge up
+      ansible.builtin.command: nmcli connection up {{ kvm_bridge_name }}
+      changed_when: true
+
+- name: Create the bridge with ifupdown
+  when:
+    - kvm_create_bridge | bool
+    - kvm_nm_state.stdout | trim != 'active'
+    - kvm_bridge_state.rc != 0
+  block:
+    - name: Back up the current interfaces file
+      ansible.builtin.copy:
+        src: /etc/network/interfaces
+        dest: /etc/network/interfaces.bak-{{ ansible_date_time.iso8601_basic_short }}
+        remote_src: true
+        mode: "0644"
+
+    - name: Write the bridged interfaces file
+      ansible.builtin.template:
+        src: interfaces.j2
+        dest: /etc/network/interfaces
+        mode: "0644"
+        backup: true
+
+    - name: Apply the bridged network configuration (asynchronous, may reset SSH)
+      ansible.builtin.shell: |
+        nohup bash -c 'sleep 2; ifdown --exclude=lo -a; dhcpcd -x {{ kvm_phys_iface }}; ip addr flush dev {{ kvm_phys_iface }}; ifup --exclude=lo -a' \
+          >/var/log/bridge-apply.log 2>&1 &
+      changed_when: true
+
+- name: Wait for the host to answer over SSH again
+  ansible.builtin.wait_for_connection:
+    delay: 5
+    timeout: 120
+
+# Without resolvconf, `dns-nameservers` is ignored and a stopped DHCP client
+# can leave the host with no resolver.
+- name: Set static DNS resolvers
+  ansible.builtin.copy:
+    dest: /etc/resolv.conf
+    content: |
+      nameserver 1.1.1.1
+      nameserver 8.8.8.8
+    mode: "0644"
+  when: kvm_nm_state.stdout | trim != 'active'
+
+# The hypervisor is a laptop: closing the lid must not suspend the lab.
+- name: Create the logind drop-in directory
+  ansible.builtin.file:
+    path: /etc/systemd/logind.conf.d
+    state: directory
+    mode: "0755"
+
+- name: Ignore the lid switch
+  ansible.builtin.copy:
+    dest: /etc/systemd/logind.conf.d/50-lab-lid.conf
+    content: |
+      [Login]
+      HandleLidSwitch=ignore
+      HandleLidSwitchExternalPower=ignore
+      HandleLidSwitchDocked=ignore
+    mode: "0644"
+  register: kvm_lid
+
+- name: Apply the lid switch setting
+  ansible.builtin.systemd:
+    name: systemd-logind
+    state: restarted
+  when: kvm_lid is changed
+
+- name: Ensure the VM image directory exists
+  ansible.builtin.file:
+    path: "{{ lab_vm_images_dir }}"
+    state: directory
+    mode: "0711"
+
+- name: Find the path of the existing libvirt pool
+  ansible.builtin.shell: set -o pipefail; virsh pool-dumpxml {{ lab_vm_pool_name }} 2>/dev/null | sed -n 's:.*<path>\(.*\)</path>.*:\1:p'
+  args:
+    executable: /bin/bash
+  register: kvm_pool_path
+  changed_when: false
+  failed_when: false
+
+- name: Drop the libvirt pool when it points at another directory
+  ansible.builtin.shell: virsh pool-destroy {{ lab_vm_pool_name }}; virsh pool-undefine {{ lab_vm_pool_name }}
+  when: kvm_pool_path.stdout | trim | length > 0 and kvm_pool_path.stdout | trim != lab_vm_images_dir
+  changed_when: true
+
+- name: Define the default libvirt pool if missing
+  community.libvirt.virt_pool:
+    name: "{{ lab_vm_pool_name }}"
+    command: define
+    xml: >-
+      <pool type='dir'><name>{{ lab_vm_pool_name }}</name>
+      <target><path>{{ lab_vm_images_dir }}</path></target></pool>
+
+- name: Ensure the default libvirt pool is active
+  community.libvirt.virt_pool:
+    name: "{{ lab_vm_pool_name }}"
+    state: active
+    autostart: true
+
+- name: Report bridge state
+  ansible.builtin.debug:
+    msg: "bridge {{ kvm_bridge_name }} on {{ kvm_phys_iface }}: {{ 'present' if kvm_bridge_state.rc == 0 or kvm_create_bridge else 'skipped' }}"

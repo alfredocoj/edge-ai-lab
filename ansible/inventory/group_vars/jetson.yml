@@ -1,0 +1,59 @@
+---
+# ---------------------------------------------------------------------------
+# Jetson Orin Nano — inference server, NOT a Kubernetes node (ADR-012)
+# ---------------------------------------------------------------------------
+jetson_disable_desktop: true          # frees ~600 MB, critical for 9B
+jetson_power_mode: 0                  # 0 = MAXN_SUPER
+jetson_clocks_at_boot: true
+
+# Only these pairs are allowed in by the firewall.
+jetson_firewall_rules:
+  - { port: 22, source: "192.168.1.0/24", comment: "ansible" }
+  - { port: 8080, source: "192.168.1.52/32", comment: "k8s-w-01" }
+  - { port: 8080, source: "192.168.1.53/32", comment: "k8s-w-02" }
+  - { port: 8080, source: "{{ lab_host_ip }}/32", comment: "hypervisor smoke tests" }
+
+llama_install_dir: /opt/llama
+llama_models_dir: /opt/models
+llama_port: 8080
+llama_threads: 6
+llama_jobs: 6
+
+# Which profile the service currently serves. Switching = change this + rerun.
+llama_active_profile: fast
+
+# Profile catalog. `ctx` is the context window the service is launched with.
+llama_profiles:
+  fast:
+    file: Qwen3-4B-Instruct-2507-Q4_K_M.gguf
+    url: "https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/main/Qwen3-4B-Instruct-2507-Q4_K_M.gguf"
+    sha256: ""
+    ctx: 16384
+    parallel: 1
+  deep:
+    file: Qwen3-8B-Q4_K_M.gguf
+    url: "https://huggingface.co/unsloth/Qwen3-8B-GGUF/resolve/main/Qwen3-8B-Q4_K_M.gguf"
+    sha256: ""
+    ctx: 8192
+    parallel: 1
+  embed:
+    file: bge-m3-Q8_0.gguf
+    url: "https://huggingface.co/gpustack/bge-m3-GGUF/resolve/main/bge-m3-Q8_0.gguf"
+    sha256: ""
+    ctx: 8192
+    parallel: 2
+    enabled: false
+
+llama_extra_args:
+  - "--flash-attn"
+  - "on"
+  - "--cache-type-k"
+  - "q8_0"
+  - "--cache-type-v"
+  - "q8_0"
+  - "--jinja"
+  - "--metrics"
+  - "--no-warmup"
+
+# Optional: point at an external fallback provider in LiteLLM.
+llm_fallback_enabled: false

@@ -1,0 +1,24 @@
+---
+# P1 — hypervisor only: OS baseline, hardening, KVM, NFS, DNS, Tailscale.
+- name: Hypervisor baseline
+  hosts: hypervisors
+  become: true
+  roles:
+    - base
+    - hardening
+    - kvm_host
+    - nfs_server
+    - dns
+    - tailscale
+
+- name: Summary
+  hosts: hypervisors
+  tasks:
+    - name: Report hypervisor state
+      ansible.builtin.debug:
+        msg:
+          - "host      : {{ inventory_hostname }} ({{ ansible_default_ipv4.address | default('n/a') }})"
+          - "gateway   : {{ lab_gateway }}"
+          - "dns       : {{ lab_dns_ip }} -> wildcard *.{{ lab_domain }} = {{ lab_ingress_ip }}"
+          - "vm store  : {{ lab_vm_images_dir }}"
+          - "nfs export: {{ lab_nfs_export }}"

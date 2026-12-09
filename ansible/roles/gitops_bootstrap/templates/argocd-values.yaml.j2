@@ -1,0 +1,39 @@
+# Managed by Ansible — role gitops_bootstrap.
+# Argo CD is the GitOps controller; Ansible only installs it and hands over.
+global:
+  domain: {{ argocd_ingress_host }}
+
+configs:
+  params:
+    server.insecure: "true"   # TLS terminates at Traefik (cert-manager)
+
+server:
+  replicas: 1
+  resources:
+    requests: { cpu: 20m, memory: 96Mi }
+    limits: { memory: 256Mi }
+  ingress:
+    enabled: false            # exposed through the Traefik Application
+
+controller:
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 384Mi }
+
+repoServer:
+  resources:
+    requests: { cpu: 20m, memory: 96Mi }
+    limits: { memory: 256Mi }
+
+applicationSet:
+  resources:
+    requests: { cpu: 10m, memory: 32Mi }
+    limits: { memory: 128Mi }
+
+notifications:
+  enabled: false
+
+redis:
+  resources:
+    requests: { cpu: 10m, memory: 32Mi }
+    limits: { memory: 128Mi }

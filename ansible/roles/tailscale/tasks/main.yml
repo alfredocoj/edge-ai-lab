@@ -1,0 +1,53 @@
+---
+- name: Tailscale is disabled (no auth key configured)
+  ansible.builtin.debug:
+    msg: "tailscale_authkey is empty — skipping. Set it in group_vars/all/main.yml to enable."
+  when: tailscale_authkey | length == 0
+
+- name: Install Tailscale
+  when: tailscale_authkey | length > 0
+  block:
+    - name: Check whether tailscale is installed
+      ansible.builtin.command: command -v tailscale
+      register: ts_bin
+      changed_when: false
+      failed_when: false
+
+    - name: Run the official installer
+      ansible.builtin.shell: curl -fsSL https://tailscale.com/install.sh | sh
+      when: ts_bin.rc != 0
+      changed_when: true
+
+    - name: Enable tailscaled
+      ansible.builtin.systemd:
+        name: tailscaled
+        enabled: true
+        state: started
+
+    - name: Read the current backend state
+      ansible.builtin.command: tailscale status --json
+      register: ts_status
+      changed_when: false
+      failed_when: false
+
+    - name: Connect to the tailnet
+      ansible.builtin.command: >-
+        tailscale up
+        --authkey={{ tailscale_authkey }}
+        --hostname={{ inventory_hostname }}
+        --accept-dns=false
+        --ssh=false
+        {{ ('--advertise-routes=' + tailscale_advertise_routes) if tailscale_advertise_routes | length > 0 else '' }}
+      when: >-
+        ts_status.rc != 0 or
+        (ts_status.stdout | from_json).BackendState | default('') != 'Running'
+      changed_when: true
+
+    - name: Report the tailnet address
+      ansible.builtin.command: tailscale ip -4
+      register: ts_ip
+      changed_when: false
+
+    - name: Tailscale up
+      ansible.builtin.debug:
+        msg: "{{ inventory_hostname }} -> {{ ts_ip.stdout | trim }}"

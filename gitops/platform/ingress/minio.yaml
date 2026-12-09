@@ -1,0 +1,22 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: minio
+  namespace: platform
+  annotations:
+    cert-manager.io/cluster-issuer: lab-ca
+    traefik.ingress.kubernetes.io/router.middlewares: platform-lab-headers@kubernetescrd
+spec:
+  tls:
+    - hosts: [s3.lab.internal]
+      secretName: minio-tls
+  rules:
+    - host: s3.lab.internal
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: minio-console
+                port: { number: 9001 }

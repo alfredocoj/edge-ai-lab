@@ -1,0 +1,7 @@
+---
+# P2 — create or reconcile the VMs on the hypervisor.
+- name: Virtual machines
+  hosts: hypervisors
+  become: true
+  roles:
+    - vm_provision

@@ -1,0 +1,28 @@
+---
+apiVersion: cilium.io/v2alpha1
+kind: CiliumLoadBalancerIPPool
+metadata:
+  name: {{ cilium_lb_pool_name }}
+spec:
+  blocks:
+    - start: "{{ lab_lb_pool_start }}"
+      stop: "{{ lab_lb_pool_stop }}"
+  serviceSelector:
+    matchExpressions:
+      - key: io.cilium/lb-ipam-ips
+        operator: DoesNotExist
+---
+apiVersion: cilium.io/v2alpha1
+kind: CiliumL2AnnouncementPolicy
+metadata:
+  name: lab-l2
+spec:
+  interfaces:
+    - eth0
+  externalIPs: true
+  loadBalancerIPs: true
+  nodeSelector:
+    matchExpressions:
+      - key: kubernetes.io/os
+        operator: In
+        values: ["linux"]

@@ -1,0 +1,22 @@
+# Declared exceptions live in Git with a justification and a review date.
+# Never remove a policy ad hoc with kubectl.
+apiVersion: kyverno.io/v2
+kind: PolicyException
+metadata:
+  name: platform-workloads
+  namespace: kyverno
+spec:
+  exceptions:
+    - policyName: require-probes
+      ruleNames: [check-probes]
+    - policyName: require-requests-limits
+      ruleNames: [check-resources]
+  match:
+    any:
+      - resources:
+          namespaces: [platform, data, messaging, identity, ai, observability]
+  conditions:
+    any:
+      - key: "{{ request.object.metadata.namespace }}"
+        operator: NotEquals
+        value: apps-demo

@@ -1,0 +1,41 @@
+#cloud-config
+hostname: {{ vm.hostname }}
+fqdn: {{ vm.hostname }}.{{ lab_domain }}
+manage_etc_hosts: true
+timezone: {{ lab_timezone }}
+ssh_pwauth: false
+disable_root: true
+growpart:
+  mode: auto
+  devices: ["/"]
+resize_rootfs: true
+
+users:
+  - name: {{ lab_admin_user }}
+    gecos: Lab admin
+    shell: /bin/bash
+    sudo: "ALL=(ALL) NOPASSWD:ALL"
+    groups: [sudo]
+    lock_passwd: true
+    ssh_authorized_keys:
+      - {{ lab_ssh_pubkey }}
+
+package_update: true
+packages:
+  - qemu-guest-agent
+  - curl
+  - jq
+
+write_files:
+  - path: /etc/sysctl.d/99-lab-guest.conf
+    content: |
+      vm.swappiness=100
+      vm.overcommit_memory=1
+      fs.inotify.max_user_instances=512
+
+runcmd:
+  - [ systemctl, enable, --now, qemu-guest-agent ]
+  - [ sysctl, --system ]
+  - [ sh, -c, "echo '{{ vm.name }} ready' > /etc/motd" ]
+
+final_message: "{{ vm.name }} cloud-init finished in $UPTIME seconds"

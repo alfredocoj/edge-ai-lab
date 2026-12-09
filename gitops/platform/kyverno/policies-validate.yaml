@@ -1,0 +1,316 @@
+# ---------------------------------------------------------------------------
+# Validation policies. Platform namespaces are trusted and excluded; the
+# policies target application namespaces (apps-*), which is where user code runs.
+# Start in Audit; flip to Enforce in P7 after reviewing the PolicyReports.
+# ---------------------------------------------------------------------------
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: require-standard-labels
+  annotations:
+    policies.kyverno.io/severity: low
+spec:
+  validationFailureAction: Audit
+  background: true
+  rules:
+    - name: check-labels
+      match:
+        any:
+          - resources:
+              kinds: [Pod, Deployment, StatefulSet, DaemonSet, Job, CronJob]
+      exclude:
+        any:
+          - resources:
+              namespaces:
+                [kube-system, kube-public, kube-node-lease, kyverno, argocd,
+                 cert-manager, external-secrets, cilium, observability,
+                 platform, data, messaging, identity, ai, cnpg-system, strimzi]
+      validate:
+        message: "Every workload needs app.kubernetes.io/name and app.kubernetes.io/part-of."
+        pattern:
+          metadata:
+            labels:
+              app.kubernetes.io/name: "?*"
+              app.kubernetes.io/part-of: "?*"
+---
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: disallow-latest-tag
+  annotations:
+    policies.kyverno.io/severity: medium
+spec:
+  validationFailureAction: Audit
+  background: true
+  rules:
+    - name: check-image-tag
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+      exclude:
+        any:
+          - resources:
+              namespaces:
+                [kube-system, kube-public, kube-node-lease, kyverno, argocd,
+                 cert-manager, external-secrets, cilium, observability,
+                 platform, data, messaging, identity, ai, cnpg-system, strimzi]
+      validate:
+        message: "A mutable image tag ('latest' or no tag) is not allowed. Use a digest or an immutable tag."
+        pattern:
+          spec:
+            containers:
+              - name: "*"
+                image: "!*:latest"
+---
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: require-requests-limits
+  annotations:
+    policies.kyverno.io/severity: high
+spec:
+  validationFailureAction: Audit
+  background: true
+  rules:
+    - name: check-resources
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+      exclude:
+        any:
+          - resources:
+              namespaces:
+                [kube-system, kube-public, kube-node-lease, kyverno, argocd,
+                 cert-manager, external-secrets, cilium, observability,
+                 platform, data, messaging, identity, ai, cnpg-system, strimzi]
+      validate:
+        message: "CPU and memory requests and limits are mandatory (this is what prevents OOM on a 4 GB node)."
+        pattern:
+          spec:
+            containers:
+              - name: "*"
+                resources:
+                  requests:
+                    cpu: "?*"
+                    memory: "?*"
+                  limits:
+                    cpu: "?*"
+                    memory: "?*"
+---
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: disallow-privileged
+  annotations:
+    policies.kyverno.io/severity: critical
+spec:
+  validationFailureAction: Enforce
+  background: true
+  rules:
+    - name: privileged-containers
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+      exclude:
+        any:
+          - resources:
+              namespaces: [kube-system, cilium]
+      validate:
+        message: "Privileged containers are not allowed."
+        deny:
+          conditions:
+            any:
+              - key: "{{ request.object.spec.containers[?securityContext.privileged].securityContext.privileged | length(@) }}"
+                operator: GreaterThan
+                value: 0
+    - name: host-namespaces
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+      exclude:
+        any:
+          - resources:
+              namespaces: [kube-system, cilium]
+      validate:
+        message: "hostNetwork, hostPID and hostIPC are not allowed."
+        deny:
+          conditions:
+            any:
+              - key: "{{ request.object.spec.hostNetwork }}"
+                operator: Equals
+                value: true
+              - key: "{{ request.object.spec.hostPID }}"
+                operator: Equals
+                value: true
+              - key: "{{ request.object.spec.hostIPC }}"
+                operator: Equals
+                value: true
+    - name: host-path-volumes
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+      exclude:
+        any:
+          - resources:
+              namespaces: [kube-system, cilium]
+      validate:
+        message: "hostPath volumes are not allowed."
+        deny:
+          conditions:
+            any:
+              - key: "{{ request.object.spec.volumes[?hostPath].name | length(@) }}"
+                operator: GreaterThan
+                value: 0
+---
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: require-probes
+  annotations:
+    policies.kyverno.io/severity: medium
+spec:
+  validationFailureAction: Audit
+  background: true
+  rules:
+    - name: check-probes
+      match:
+        any:
+          - resources:
+              kinds: [Deployment, StatefulSet]
+      exclude:
+        any:
+          - resources:
+              namespaces:
+                [kube-system, kube-public, kyverno, argocd, cert-manager,
+                 external-secrets, cilium, observability, platform, data,
+                 messaging, identity, ai, cnpg-system, strimzi]
+      validate:
+        message: "Deployments and StatefulSets must define livenessProbe and readinessProbe."
+        deny:
+          conditions:
+            any:
+              - key: "{{ request.object.spec.template.spec.containers[?livenessProbe] | length(@) }}"
+                operator: LessThan
+                value: "{{ request.object.spec.template.spec.containers | length(@) }}"
+              - key: "{{ request.object.spec.template.spec.containers[?readinessProbe] | length(@) }}"
+                operator: LessThan
+                value: "{{ request.object.spec.template.spec.containers | length(@) }}"
+---
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: restrict-image-registries
+  annotations:
+    policies.kyverno.io/severity: high
+spec:
+  validationFailureAction: Audit
+  background: true
+  rules:
+    - name: check-registry
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+      exclude:
+        any:
+          - resources:
+              namespaces:
+                [kube-system, kube-public, kyverno, argocd, cert-manager,
+                 external-secrets, cilium, observability, platform, data,
+                 messaging, identity, ai, cnpg-system, strimzi]
+      validate:
+        message: "Images may only come from registry.lab.internal, ghcr.io, quay.io, docker.io/library, registry.k8s.io or public.ecr.aws."
+        pattern:
+          spec:
+            containers:
+              - name: "*"
+                image: "registry.lab.internal/* | ghcr.io/* | quay.io/* | docker.io/library/* | registry.k8s.io/* | public.ecr.aws/*"
+---
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: require-seccomp-runtime-default
+  annotations:
+    policies.kyverno.io/severity: high
+spec:
+  validationFailureAction: Enforce
+  background: true
+  rules:
+    - name: check-seccomp
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+      exclude:
+        any:
+          - resources:
+              namespaces: [kube-system, cilium]
+      validate:
+        message: "Pod or container securityContext.seccompProfile.type must be RuntimeDefault or Localhost."
+        pattern:
+          spec:
+            securityContext:
+              seccompProfile:
+                type: "RuntimeDefault | Localhost"
+---
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: drop-all-capabilities
+  annotations:
+    policies.kyverno.io/severity: high
+spec:
+  validationFailureAction: Enforce
+  background: true
+  rules:
+    - name: check-capabilities
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+      exclude:
+        any:
+          - resources:
+              namespaces: [kube-system, cilium]
+      validate:
+        message: "Every container must drop ALL capabilities (add back only the specific ones it needs)."
+        pattern:
+          spec:
+            containers:
+              - name: "*"
+                securityContext:
+                  capabilities:
+                    drop: ["ALL"]
+---
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: restrict-nodeport-and-hostnetwork
+  annotations:
+    policies.kyverno.io/severity: high
+spec:
+  validationFailureAction: Enforce
+  background: true
+  rules:
+    - name: deny-nodeport
+      match:
+        any:
+          - resources:
+              kinds: [Service]
+      exclude:
+        any:
+          - resources:
+              namespaces: [kube-system, cilium, platform, observability]
+      validate:
+        message: "NodePort services are not allowed; use the LoadBalancer pool or an Ingress."
+        deny:
+          conditions:
+            any:
+              - key: "{{ request.object.spec.type }}"
+                operator: Equals
+                value: NodePort

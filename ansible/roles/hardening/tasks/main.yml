@@ -1,0 +1,104 @@
+---
+- name: Safety check — never lock ourselves out of SSH
+  ansible.builtin.assert:
+    that:
+      - ansible_user in hardening_ssh_allow_users
+    fail_msg: >-
+      ansible_user '{{ ansible_user }}' is not in hardening_ssh_allow_users
+      ({{ hardening_ssh_allow_users }}). Refusing to apply an sshd policy that
+      would lock the automation out.
+
+- name: Install hardening packages
+  ansible.builtin.apt:
+    name: [nftables, fail2ban, auditd]
+    state: present
+
+- name: Configure sshd hardening
+  ansible.builtin.copy:
+    dest: /etc/ssh/sshd_config.d/99-lab-hardening.conf
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      PermitRootLogin {{ 'yes' if hardening_ssh_permit_root else 'no' }}
+      PasswordAuthentication {{ 'yes' if hardening_ssh_password_auth else 'no' }}
+      KbdInteractiveAuthentication no
+      ChallengeResponseAuthentication no
+      PermitEmptyPasswords no
+      MaxAuthTries 4
+      LoginGraceTime 30
+      X11Forwarding no
+      AllowAgentForwarding no
+      AllowUsers {{ hardening_ssh_allow_users | join(' ') }}
+  notify: Validate and reload sshd
+
+# The default-deny forward chain is only correct on the hypervisor. On cluster
+# nodes Cilium owns forwarding (eBPF), and a netfilter drop there breaks pod
+# traffic, so the nftables ruleset is only deployed on hypervisors.
+- name: Deploy nftables ruleset
+  ansible.builtin.template:
+    src: nftables.conf.j2
+    dest: /etc/nftables.conf
+    owner: root
+    group: root
+    mode: "0755"
+  when: "'hypervisors' in group_names"
+  notify: Reload nftables
+
+- name: Enable nftables
+  ansible.builtin.systemd:
+    name: nftables
+    enabled: true
+    state: started
+  when: "'hypervisors' in group_names"
+
+- name: Apply kernel hardening sysctl
+  ansible.posix.sysctl:
+    name: "{{ item.key }}"
+    value: "{{ item.value }}"
+    sysctl_file: /etc/sysctl.d/61-lab-hardening.conf
+    state: present
+    reload: true
+  loop: "{{ hardening_sysctl | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+
+- name: Configure fail2ban jail
+  ansible.builtin.copy:
+    dest: /etc/fail2ban/jail.d/lab.local
+    mode: "0644"
+    content: |
+      [DEFAULT]
+      backend = systemd
+      bantime = {{ fail2ban_bantime }}
+      findtime = 10m
+      maxretry = {{ fail2ban_maxretry }}
+
+      [sshd]
+      enabled = true
+  notify: Restart fail2ban
+
+- name: Enable fail2ban
+  ansible.builtin.systemd:
+    name: fail2ban
+    enabled: true
+    state: started
+
+- name: Enable auditd
+  ansible.builtin.systemd:
+    name: auditd
+    enabled: true
+    state: started
+
+- name: Install audit rules for identity and privilege changes
+  ansible.builtin.copy:
+    dest: /etc/audit/rules.d/50-lab.rules
+    mode: "0640"
+    content: |
+      -w /etc/passwd -p wa -k identity
+      -w /etc/group -p wa -k identity
+      -w /etc/ssh/sshd_config -p wa -k sshd
+      -w /etc/sudoers -p wa -k sudoers
+      -w /etc/audit/rules.d/ -p wa -k audit_rules
+      -a always,exit -F arch=b64 -S setuid -S setgid -k privilege_change
+  notify: Reload auditd

@@ -1,0 +1,18 @@
+# Managed by Ansible — role kvm_host.
+# The bridge carries the host's static IP; the physical NIC is demoted to a
+# bridge port.
+auto lo
+iface lo inet loopback
+
+auto {{ kvm_phys_iface }}
+iface {{ kvm_phys_iface }} inet manual
+
+auto {{ kvm_bridge_name }}
+iface {{ kvm_bridge_name }} inet static
+    address {{ lab_host_ip }}/24
+    gateway {{ lab_gateway }}
+    dns-nameservers 1.1.1.1 8.8.8.8
+    bridge_ports {{ kvm_phys_iface }}
+    bridge_stp off
+    bridge_fd 0
+    bridge_maxwait 0

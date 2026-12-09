@@ -1,0 +1,31 @@
+# LiteLLM is the only workload allowed to reach the Jetson. Everything else
+# goes through it, which is what makes auth, budgets and rate limits real.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: litellm-egress
+  namespace: ai
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: litellm
+  egress:
+    - toCIDR:
+        - 192.168.1.20/32
+      toPorts:
+        - ports:
+            - { port: "8080", protocol: TCP }
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+      toPorts:
+        - ports:
+            - { port: "53", protocol: UDP }
+            - { port: "53", protocol: TCP }
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: data
+      toPorts:
+        - ports:
+            - { port: "5432", protocol: TCP }
+            - { port: "6379", protocol: TCP }

@@ -1,0 +1,44 @@
+#!/usr/sbin/nft -f
+# Managed by Ansible — role hardening. Do not edit by hand.
+flush ruleset
+
+table inet filter {
+    chain input {
+        type filter hook input priority filter; policy drop;
+
+        iif lo accept comment "loopback"
+        ct state established,related accept
+        ct state invalid drop
+
+        ip protocol icmp accept
+        ip6 nexthdr ipv6-icmp accept
+
+        # Trusted LAN: the lab network is the trust boundary.
+        ip saddr {{ lab_network }} accept
+
+        # Tailscale (WireGuard) and its interface.
+        iifname "tailscale*" accept
+        udp dport 41641 accept comment "tailscale direct"
+
+        # Explicitly allowed ports from any source.
+{% for rule in hardening_allowed_ports %}
+        tcp dport {{ rule.port }} ip saddr {{ rule.source }} accept comment "{{ rule.comment }}"
+{% endfor %}
+
+        counter comment "dropped input"
+    }
+
+    chain forward {
+        type filter hook forward priority filter; policy drop;
+        ct state established,related accept
+{% if 'hypervisors' in group_names %}
+        # libvirt bridge: VM traffic must traverse the host.
+        iifname "{{ lab_vm_bridge }}" accept
+        oifname "{{ lab_vm_bridge }}" accept
+{% endif %}
+    }
+
+    chain output {
+        type filter hook output priority filter; policy accept;
+    }
+}

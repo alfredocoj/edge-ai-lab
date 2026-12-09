@@ -1,0 +1,57 @@
+---
+# P0 — run ONCE, as your personal user, to create the automation account:
+#   ansible-playbook playbooks/init_user.yml -e ansible_user={{ '<you>' }} -K
+# (`make init-user` does this). Every other playbook then logs in as lab_admin_user.
+
+- name: Create the automation account
+  hosts: hypervisors:jetson
+  become: true
+  tasks:
+    - name: Make sure sudo is installed
+      ansible.builtin.apt:
+        name: sudo
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Create the system user
+      ansible.builtin.user:
+        name: "{{ lab_admin_user }}"
+        comment: Ansible automation
+        system: true
+        shell: /bin/bash
+        create_home: true
+        password: "!"
+        update_password: on_create
+
+    - name: Read the personal user's authorized keys
+      ansible.builtin.slurp:
+        src: "/home/{{ lab_personal_user }}/.ssh/authorized_keys"
+      register: personal_keys
+
+    - name: Create the .ssh directory
+      ansible.builtin.file:
+        path: "~{{ lab_admin_user }}/.ssh"
+        state: directory
+        owner: "{{ lab_admin_user }}"
+        group: "{{ lab_admin_user }}"
+        mode: "0700"
+
+    - name: Copy the public keys to the automation account
+      ansible.posix.authorized_key:
+        user: "{{ lab_admin_user }}"
+        key: "{{ item }}"
+      loop: >-
+        {{ (personal_keys.content | b64decode).splitlines()
+           | map('trim') | reject('equalto', '') | reject('match', '^#') | list }}
+      loop_control:
+        label: "{{ item.split() | last }}"
+
+    - name: Allow passwordless sudo
+      ansible.builtin.copy:
+        dest: "/etc/sudoers.d/90-{{ lab_admin_user }}"
+        content: "{{ lab_admin_user }} ALL=(ALL) NOPASSWD:ALL\n"
+        owner: root
+        group: root
+        mode: "0440"
+        validate: /usr/sbin/visudo -cf %s

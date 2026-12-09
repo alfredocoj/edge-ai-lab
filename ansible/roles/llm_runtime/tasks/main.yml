@@ -1,0 +1,153 @@
+---
+# P6 (part 2) — compile llama.cpp for sm_87, install the model, run the service.
+
+- name: Resolve the active profile
+  ansible.builtin.set_fact:
+    llama_profile: "{{ llama_profiles[llama_active_profile] }}"
+
+- name: Create the runtime directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ llama_service_user }}"
+    group: "{{ llama_service_user }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: "{{ llama_install_dir }}", mode: "0755" }
+    - { path: "{{ llama_models_dir }}", mode: "0755" }
+    - { path: "{{ llama_bin_dir }}", mode: "0755" }
+
+- name: Fetch llama.cpp at the pinned reference
+  ansible.builtin.git:
+    repo: "{{ llama_repo }}"
+    dest: "{{ llama_src_dir }}"
+    version: "{{ llama_ref }}"
+    depth: 1
+    force: true
+  register: llama_checkout
+
+- name: Check whether the pinned source is already built
+  ansible.builtin.stat:
+    path: "{{ llama_bin_dir }}/llama-server"
+  register: llama_binary
+
+- name: Decide whether a build is needed
+  ansible.builtin.set_fact:
+    llama_needs_build: "{{ llama_checkout.changed or not llama_binary.stat.exists }}"
+
+- name: Configure the CUDA build
+  ansible.builtin.command:
+    cmd: >-
+      cmake -B {{ llama_build_dir }} -S {{ llama_src_dir }}
+      -DGGML_CUDA=ON
+      -DCMAKE_CUDA_COMPILER={{ llama_cuda_home }}/bin/nvcc
+      -DCMAKE_CUDA_ARCHITECTURES={{ llama_cuda_arch }}
+      -DGGML_CUDA_F16=ON
+      -DGGML_CUDA_FA=ON
+      -DGGML_CUDA_GRAPHS=ON
+      -DLLAMA_CURL=OFF
+      -DLLAMA_OPENSSL=OFF
+      -DLLAMA_BUILD_TESTS=OFF
+      -DLLAMA_BUILD_EXAMPLES=ON
+      -DLLAMA_BUILD_SERVER=ON
+      -DCMAKE_BUILD_TYPE=Release
+  environment:
+    PATH: "{{ llama_cuda_home }}/bin:{{ ansible_env.PATH }}"
+  when: llama_needs_build | bool
+
+- name: Build llama-server and llama-bench
+  ansible.builtin.command:
+    cmd: cmake --build {{ llama_build_dir }} -j{{ llama_build_jobs }} --target llama-server llama-bench
+  environment:
+    PATH: "{{ llama_cuda_home }}/bin:{{ ansible_env.PATH }}"
+  when: llama_needs_build | bool
+  register: llama_build
+
+- name: Install the binaries
+  ansible.builtin.copy:
+    src: "{{ llama_build_dir }}/bin/{{ item }}"
+    dest: "{{ llama_bin_dir }}/{{ item }}"
+    remote_src: true
+    mode: "0755"
+  loop:
+    - llama-server
+    - llama-bench
+  notify: Restart llama-server
+
+- name: Get the model metadata if it is already present
+  ansible.builtin.stat:
+    path: "{{ llama_models_dir }}/{{ llama_profile.file }}"
+    checksum_algorithm: sha256
+  register: llama_model_stat
+
+- name: Download the active model
+  ansible.builtin.get_url:
+    url: "{{ llama_profile.url }}"
+    dest: "{{ llama_models_dir }}/{{ llama_profile.file }}"
+    mode: "0644"
+    timeout: 120
+    checksum: "{{ ('sha256:' ~ llama_profile.sha256) if llama_profile.sha256 | length > 0 else omit }}"
+  when: not llama_model_stat.stat.exists
+
+- name: Verify the model checksum
+  ansible.builtin.assert:
+    that:
+      - llama_model_stat.stat.checksum == llama_profile.sha256
+    fail_msg: >-
+      Checksum mismatch for {{ llama_profile.file }}:
+      expected {{ llama_profile.sha256 }}, found {{ llama_model_stat.stat.checksum }}.
+      Delete the file and re-run, or update group_vars/jetson.yml.
+  when:
+    - llama_profile.sha256 | length > 0
+    - llama_model_stat.stat.exists
+
+- name: Warn when no checksum is pinned
+  ansible.builtin.debug:
+    msg: >-
+      WARNING: no sha256 pinned for '{{ llama_active_profile }}'. Run
+      `sha256sum {{ llama_models_dir }}/{{ llama_profile.file }}` and record it in
+      group_vars/jetson.yml so drift can be detected.
+  when: llama_profile.sha256 | length == 0
+
+- name: Create the environment file directory
+  ansible.builtin.file:
+    path: /etc/llama
+    state: directory
+    mode: "0755"
+
+- name: Render the llama.cpp environment
+  ansible.builtin.template:
+    src: env.j2
+    dest: /etc/llama/env
+    mode: "0644"
+  notify: Restart llama-server
+
+- name: Render the llama-server unit
+  ansible.builtin.template:
+    src: llama-server.service.j2
+    dest: /etc/systemd/system/{{ llama_service_name }}.service
+    mode: "0644"
+  notify: Restart llama-server
+
+- name: Enable and start llama-server
+  ansible.builtin.systemd:
+    name: "{{ llama_service_name }}"
+    enabled: true
+    state: started
+    daemon_reload: true
+
+- name: Wait for the inference API
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ llama_port }}/health"
+    status_code: 200
+  register: llama_health
+  retries: 40
+  delay: 5
+  until: llama_health.status == 200
+
+- name: Report the served model
+  ansible.builtin.debug:
+    msg:
+      - "binary : {{ llama_bin_dir }}/llama-server (llama.cpp {{ llama_ref }})"
+      - "model  : {{ llama_profile.file }} ({{ llama_active_profile }}, ctx {{ llama_profile.ctx }})"
+      - "listen : 0.0.0.0:{{ llama_port }} (firewalled to k8s-w-01)"

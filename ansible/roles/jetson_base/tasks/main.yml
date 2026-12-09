@@ -1,0 +1,180 @@
+---
+# P6 (part 1) — JetPack baseline: verification, power mode, no desktop, firewall.
+
+- name: Assert that the target really is an ARM64 Jetson
+  ansible.builtin.assert:
+    that:
+      - ansible_architecture == 'aarch64'
+      - ansible_kernel is version('5.15', '>=')
+    fail_msg: >-
+      This host is not an ARM64 Jetson (arch={{ ansible_architecture }},
+      kernel={{ ansible_kernel }}). Role jetson_base must only run on jetson-01.
+
+- name: Read the installed JetPack version
+  ansible.builtin.command: dpkg-query -W -f=${Version} nvidia-jetpack
+  register: jetson_jetpack
+  changed_when: false
+  failed_when: false
+
+- name: Read the L4T release
+  ansible.builtin.command: cat /etc/nv_tegra_release
+  register: jetson_l4t
+  changed_when: false
+  failed_when: false
+
+- name: Report the detected platform
+  ansible.builtin.debug:
+    msg:
+      - "JetPack: {{ jetson_jetpack.stdout | default('not installed', true) }}"
+      - "L4T    : {{ jetson_l4t.stdout | default('unknown', true) | trim }}"
+      - "Kernel : {{ ansible_kernel }}"
+
+- name: Warn when JetPack does not match the target version
+  ansible.builtin.debug:
+    msg: >-
+      WARNING: expected JetPack {{ jetson_expected_jetpack }} (Ubuntu 24.04 / L4T 39.x),
+      found '{{ jetson_jetpack.stdout | default('none', true) }}'.
+      The 7.2 line is required for CUDA 13 and kernel 6.8. Reflash before continuing.
+  when: jetson_jetpack.stdout is not defined or not jetson_jetpack.stdout.startswith(jetson_expected_jetpack)
+
+- name: Update the apt cache
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Install the Jetson baseline packages
+  ansible.builtin.apt:
+    name: "{{ jetson_packages }}"
+    state: present
+
+- name: Disable the desktop environment (frees ~600 MB)
+  when: jetson_disable_desktop | bool
+  block:
+    - name: Stop and mask gdm3
+      ansible.builtin.systemd:
+        name: gdm3
+        enabled: false
+        state: stopped
+        masked: true
+      failed_when: false
+
+    - name: Default to the multi-user target
+      ansible.builtin.command: systemctl set-default multi-user.target
+      register: jetson_target
+      changed_when: "'Created symlink' in jetson_target.stdout"
+
+# JetPack already enables zram swap through nvzramconfig; zram-tools would fight it.
+- name: Check for the JetPack zram swap
+  ansible.builtin.command: swapon --noheadings --show=NAME
+  register: jetson_swaps
+  changed_when: false
+
+- name: Clean up a failed zramswap unit left by an earlier run
+  ansible.builtin.systemd:
+    name: zramswap
+    enabled: false
+    state: stopped
+  failed_when: false
+  when: "'/dev/zram' in jetson_swaps.stdout"
+
+- name: Create the Jetson power-mode unit
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/jetson-perf.service
+    mode: "0644"
+    content: |
+      [Unit]
+      Description=Jetson maximum performance (nvpmodel + jetson_clocks)
+      After=nvpmodel.service
+      Before=llama-server.service
+      ConditionPathExists=/usr/sbin/nvpmodel
+
+      [Service]
+      Type=oneshot
+      RemainAfterExit=yes
+      ExecStart=/usr/sbin/nvpmodel -m {{ jetson_power_mode }}
+      ExecStartPost={{ '/usr/bin/jetson_clocks' if jetson_clocks_at_boot | bool else '/bin/true' }}
+
+      [Install]
+      WantedBy=multi-user.target
+
+- name: Enable the power-mode unit
+  ansible.builtin.systemd:
+    name: jetson-perf
+    enabled: true
+    state: started
+    daemon_reload: true
+
+- name: Disable nftables (the Tegra kernel lacks nft conntrack; the iptables unit replaces it)
+  ansible.builtin.systemd:
+    name: nftables
+    enabled: false
+    state: stopped
+  failed_when: false
+
+- name: Install the firewall script
+  ansible.builtin.template:
+    src: jetson-firewall.sh.j2
+    dest: /usr/local/sbin/jetson-firewall.sh
+    mode: "0755"
+  notify: Reload firewall
+
+- name: Create the firewall unit
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/jetson-firewall.service
+    mode: "0644"
+    content: |
+      [Unit]
+      Description=Jetson firewall (iptables, LAN-only inference endpoint)
+      After=network-pre.target
+      Before=network.target
+
+      [Service]
+      Type=oneshot
+      RemainAfterExit=yes
+      ExecStart=/usr/local/sbin/jetson-firewall.sh
+
+      [Install]
+      WantedBy=multi-user.target
+  notify: Reload firewall
+
+- name: Enable the firewall
+  ansible.builtin.systemd:
+    name: jetson-firewall
+    enabled: true
+    daemon_reload: true
+
+- name: Create the journald drop-in directory
+  ansible.builtin.file:
+    path: /etc/systemd/journald.conf.d
+    state: directory
+    mode: "0755"
+
+- name: Limit journald disk usage
+  ansible.builtin.copy:
+    dest: /etc/systemd/journald.conf.d/50-lab.conf
+    mode: "0644"
+    content: |
+      [Journal]
+      SystemMaxUse=300M
+      MaxRetentionSec=2week
+  notify: Restart journald
+
+- name: Verify the GPU is visible to the kernel
+  ansible.builtin.stat:
+    path: /dev/nvhost-gpu
+  register: jetson_gpu
+
+- name: Fail when the GPU device is missing
+  ansible.builtin.assert:
+    that:
+      - jetson_gpu.stat.exists
+    fail_msg: >-
+      /dev/nvhost-gpu is missing. The NVIDIA BSP is not loaded — this is not a
+      usable JetPack installation.
+
+- name: Report the Jetson baseline
+  ansible.builtin.debug:
+    msg:
+      - "power mode : {{ jetson_power_mode }} (MAXN_SUPER)"
+      - "desktop    : {{ 'disabled' if jetson_disable_desktop else 'enabled' }}"
+      - "firewall   : {{ jetson_firewall_rules | length }} explicit allow rules"

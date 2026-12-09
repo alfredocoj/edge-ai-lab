@@ -1,0 +1,56 @@
+---
+- name: Render Cilium values
+  ansible.builtin.template:
+    src: values.yaml.j2
+    dest: /root/cilium-values.yaml
+    mode: "0600"
+
+# After the GitOps bootstrap, Argo CD upgrades Cilium; do not fight it.
+- name: Check whether Argo CD already manages the cluster
+  ansible.builtin.command: k3s kubectl -n argo-cd get application cilium
+  register: cilium_gitops
+  changed_when: false
+  failed_when: false
+
+- name: Install or upgrade Cilium
+  when: cilium_gitops.rc != 0
+  ansible.builtin.command: >
+    helm upgrade --install {{ cilium_release }} cilium/cilium
+    --version {{ cilium_version }}
+    --namespace {{ cilium_namespace }}
+    --values /root/cilium-values.yaml
+    --wait --timeout 10m
+  environment:
+    KUBECONFIG: "{{ k3s_kubeconfig }}"
+  register: cilium_install
+  changed_when: "'STATUS: deployed' in cilium_install.stdout or 'has been upgraded' in cilium_install.stdout"
+
+- name: Render the LoadBalancer IP pool and L2 announcement policy
+  ansible.builtin.template:
+    src: lb.yaml.j2
+    dest: /root/cilium-lb.yaml
+    mode: "0600"
+
+- name: Apply the LoadBalancer IP pool
+  ansible.builtin.command: >
+    k3s kubectl apply -f /root/cilium-lb.yaml
+  register: cilium_lb
+  changed_when: "'created' in cilium_lb.stdout or 'configured' in cilium_lb.stdout"
+  retries: 20          # the operator registers the CRDs shortly after install
+  delay: 6
+  until: cilium_lb.rc == 0
+
+- name: Wait for Cilium to be ready
+  ansible.builtin.command: >
+    k3s kubectl -n {{ cilium_namespace }} rollout status ds/cilium --timeout={{ cilium_wait_timeout }}s
+  changed_when: false
+
+- name: Report Cilium status
+  ansible.builtin.command: >
+    k3s kubectl -n {{ cilium_namespace }} get pods -l k8s-app=cilium -o wide
+  register: cilium_pods
+  changed_when: false
+
+- name: Cilium pods
+  ansible.builtin.debug:
+    msg: "{{ cilium_pods.stdout_lines }}"

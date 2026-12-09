@@ -1,0 +1,22 @@
+---
+hardening_ssh_port: 22
+hardening_ssh_allow_users: >-
+  {{ [lab_admin_user] + ([lab_personal_user] if 'hypervisors' in group_names else []) }}
+hardening_ssh_password_auth: false
+hardening_ssh_permit_root: false
+
+hardening_sysctl:
+  kernel.sysrq: 0
+  net.ipv4.conf.all.accept_redirects: 0
+  net.ipv4.conf.all.send_redirects: 0
+  net.ipv4.conf.all.accept_source_route: 0
+  net.ipv4.conf.all.log_martians: 1
+  net.ipv4.tcp_syncookies: 1
+  net.ipv6.conf.all.accept_redirects: 0
+
+# Ports allowed from outside the trusted LAN (the LAN itself is trusted).
+hardening_allowed_ports:
+  - { port: 22, source: 0.0.0.0/0, comment: "ssh" }
+
+fail2ban_maxretry: 5
+fail2ban_bantime: 1h

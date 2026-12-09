@@ -1,0 +1,24 @@
+---
+llama_repo: "https://github.com/ggml-org/llama.cpp.git"
+llama_src_dir: "{{ llama_install_dir }}/src"
+llama_build_dir: "{{ llama_install_dir }}/src/build"
+llama_bin_dir: "{{ llama_install_dir }}/bin"
+llama_service_name: llama-server
+llama_service_user: "{{ lab_admin_user }}"
+llama_cuda_arch: "87"          # Orin family (sm_87)
+llama_cuda_home: /usr/local/cuda
+llama_n_gpu_layers: 99
+llama_build_jobs: "{{ llama_jobs }}"
+
+# Extra flags merged with the active profile at render time.
+llama_base_args:
+  - "--host"
+  - "0.0.0.0"
+  - "--port"
+  - "{{ llama_port }}"
+  - "--n-gpu-layers"
+  - "{{ llama_n_gpu_layers }}"
+  - "--threads"
+  - "{{ llama_threads }}"
+  - "--alias"
+  - "{{ llm_alias | default('local') }}"

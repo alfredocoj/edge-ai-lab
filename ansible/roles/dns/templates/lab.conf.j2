@@ -1,0 +1,20 @@
+# Managed by Ansible — role dns.
+# Every *.lab.internal name resolves to the ingress VIP (Cilium LB IPAM),
+# where Traefik routes by Host header.
+domain-needed
+bogus-priv
+no-resolv
+no-hosts
+cache-size=1000
+server=1.1.1.1
+server=8.8.8.8
+
+listen-address=127.0.0.1
+listen-address={{ lab_dns_ip }}
+bind-interfaces
+
+local=/{{ lab_domain }}/
+address=/{{ lab_domain }}/{{ lab_ingress_ip }}
+
+# Keep the host's own name resolvable for tooling.
+host-record={{ inventory_hostname }}.{{ lab_domain }},{{ lab_dns_ip }}

@@ -1,0 +1,21 @@
+---
+# JetPack version the plan is written against.
+jetson_expected_jetpack: "7.2"
+
+jetson_packages:
+  - build-essential
+  - cmake
+  - git
+  - curl
+  - pkg-config
+  - libcurl4-openssl-dev
+  - libgomp1
+  - jq
+  - htop
+  - nvtop
+  - iptables
+  - smartmontools
+  - rsync
+  - unattended-upgrades
+
+jetson_swap_size_mb: 4096

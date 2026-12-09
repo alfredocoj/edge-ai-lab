@@ -1,0 +1,17 @@
+---
+extends: default
+ignore: |
+  .collections/
+  **/*.j2
+rules:
+  line-length:
+    max: 200
+  comments:
+    min-spaces-from-content: 1
+  truthy:
+    allowed-values: ['true', 'false']
+  document-start: disable
+  braces:
+    max-spaces-inside: 1
+  brackets:
+    max-spaces-inside: 1
