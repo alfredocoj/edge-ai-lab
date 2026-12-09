@@ -130,7 +130,7 @@ Details in [`02-architecture.md`](02-architecture.md).
 | Jetson | Newly purchased; JetPack version unknown | Verify with `dpkg-query -W nvidia-jetpack` and `/etc/nv_tegra_release`; flash 7.2.x if needed |
 | Jetson storage | NVMe assumed (required) | Verify with `lsblk`; without NVMe the plan degrades badly (models on microSD) |
 | LAN | `192.168.1.0/24`, gateway **`192.168.1.254`** | Create reservations below |
-| DHCP | Fully automatic, reservations possible | Reserve `.10 .11 .12 .20`; keep `.30–.49` out of the DHCP pool |
+| DHCP | Fully automatic, reservations possible | Reserve `.10 .11 .12 .70`; keep `.30–.49` out of the DHCP pool |
 | Remote access | **Tailscale** accepted | Install on host + workstation; k3s API reachable over tailnet |
 
 **Remaining P0 tasks (verification only, no decisions):**

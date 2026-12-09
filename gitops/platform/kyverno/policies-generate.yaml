@@ -1,0 +1,127 @@
+# ---------------------------------------------------------------------------
+# Namespace baseline. Any Namespace labelled lab.internal/apps=true receives a
+# quota, a LimitRange and a default-deny NetworkPolicy — automatically.
+# ---------------------------------------------------------------------------
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: generate-namespace-baseline
+  annotations:
+    policies.kyverno.io/severity: high
+spec:
+  background: true
+  rules:
+    - name: generate-resourcequota
+      match:
+        any:
+          - resources:
+              kinds: [Namespace]
+              selector:
+                matchLabels:
+                  lab.internal/apps: "true"
+      generate:
+        apiVersion: v1
+        kind: ResourceQuota
+        name: lab-quota
+        namespace: "{{ request.object.metadata.name }}"
+        synchronize: true
+        data:
+          spec:
+            hard:
+              requests.cpu: "2"
+              requests.memory: 2Gi
+              limits.cpu: "3"
+              limits.memory: 3Gi
+              persistentvolumeclaims: "6"
+              requests.storage: 20Gi
+    - name: generate-limitrange
+      match:
+        any:
+          - resources:
+              kinds: [Namespace]
+              selector:
+                matchLabels:
+                  lab.internal/apps: "true"
+      generate:
+        apiVersion: v1
+        kind: LimitRange
+        name: lab-limits
+        namespace: "{{ request.object.metadata.name }}"
+        synchronize: true
+        data:
+          spec:
+            limits:
+              - type: Container
+                default:
+                  cpu: 200m
+                  memory: 256Mi
+                defaultRequest:
+                  cpu: 50m
+                  memory: 64Mi
+                max:
+                  cpu: "1"
+                  memory: 1Gi
+    - name: generate-default-deny
+      match:
+        any:
+          - resources:
+              kinds: [Namespace]
+              selector:
+                matchLabels:
+                  lab.internal/apps: "true"
+      generate:
+        apiVersion: networking.k8s.io/v1
+        kind: NetworkPolicy
+        name: default-deny
+        namespace: "{{ request.object.metadata.name }}"
+        synchronize: true
+        data:
+          spec:
+            podSelector: {}
+            policyTypes: [Ingress, Egress]
+---
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: generate-namespace-allow-dns
+  annotations:
+    policies.kyverno.io/severity: medium
+spec:
+  background: true
+  rules:
+    - name: generate-allow-dns
+      match:
+        any:
+          - resources:
+              kinds: [Namespace]
+              selector:
+                matchLabels:
+                  lab.internal/apps: "true"
+      generate:
+        apiVersion: networking.k8s.io/v1
+        kind: NetworkPolicy
+        name: allow-dns-and-ingress
+        namespace: "{{ request.object.metadata.name }}"
+        synchronize: true
+        data:
+          spec:
+            podSelector: {}
+            policyTypes: [Ingress, Egress]
+            ingress:
+              - from:
+                  - namespaceSelector:
+                      matchLabels:
+                        kubernetes.io/metadata.name: platform
+                ports:
+                  - protocol: TCP
+                    port: 8080
+            egress:
+              - to:
+                  - namespaceSelector:
+                      matchLabels:
+                        kubernetes.io/metadata.name: kube-system
+                ports:
+                  - protocol: UDP
+                    port: 53
+                  - protocol: TCP
+                    port: 53

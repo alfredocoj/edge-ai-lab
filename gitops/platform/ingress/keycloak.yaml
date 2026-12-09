@@ -1,0 +1,22 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: keycloak
+  namespace: platform
+  annotations:
+    cert-manager.io/cluster-issuer: lab-ca
+    traefik.ingress.kubernetes.io/router.middlewares: platform-lab-headers@kubernetescrd
+spec:
+  tls:
+    - hosts: [auth.lab.internal]
+      secretName: keycloak-tls
+  rules:
+    - host: auth.lab.internal
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: keycloak
+                port: { number: 8080 }

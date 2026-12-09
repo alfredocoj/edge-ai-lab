@@ -1,0 +1,36 @@
+# Supply chain: images from our own registry must carry a keyless cosign
+# signature from a Forgejo Actions workflow. Audit first, enforce once the
+# pipeline is signing everything (P7).
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: verify-image-signatures
+  annotations:
+    policies.kyverno.io/severity: critical
+spec:
+  validationFailureAction: Audit
+  background: false
+  webhookTimeoutSeconds: 30
+  rules:
+    - name: verify-lab-images
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+      exclude:
+        any:
+          - resources:
+              namespaces: [kube-system, cilium, kyverno, argocd, cert-manager]
+      verifyImages:
+        - imageReferences:
+            - "registry.lab.internal/*"
+          mutateDigest: true
+          verifyDigest: true
+          required: false
+          attestors:
+            - entries:
+                - keyless:
+                    subject: "https://forgejo.lab.internal/*"
+                    issuer: "https://forgejo.lab.internal/*"
+                    rekor:
+                      url: https://rekor.sigstore.dev

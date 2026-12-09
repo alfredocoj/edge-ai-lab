@@ -1,0 +1,35 @@
+---
+# Destroy the VMs only. The hypervisor and the Jetson are untouched.
+- name: Destroy the Kubernetes VMs
+  hosts: hypervisors
+  become: true
+  vars_prompt:
+    - name: confirm
+      prompt: "Type 'destroy' to delete k8s-cp-01 and k8s-w-01"
+      private: false
+      default: "no"
+  tasks:
+    - name: Abort when not confirmed
+      ansible.builtin.fail:
+        msg: "Aborted."
+      when: confirm != 'destroy'
+
+    - name: Destroy the running domains
+      ansible.builtin.command: virsh destroy {{ item.name }}
+      loop: "{{ lab_vms }}"
+      failed_when: false
+
+    - name: Undefine the domains and remove their disks
+      ansible.builtin.command: virsh undefine {{ item.name }} --remove-all-storage
+      loop: "{{ lab_vms }}"
+      failed_when: false
+
+    - name: Remove the cloud-init state
+      ansible.builtin.file:
+        path: "/var/lib/libvirt/cloud-init/{{ item.name }}"
+        state: absent
+      loop: "{{ lab_vms }}"
+
+    - name: Report
+      ansible.builtin.debug:
+        msg: "VMs removed. Re-create them with `make vms`."

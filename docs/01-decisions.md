@@ -192,7 +192,7 @@ in CI variables (unversioned = unauditable).
 **Decision.** `llama.cpp` compiled with CUDA for `sm_87`, running as a **systemd service** on the
 Jetson (bare metal, no platform container), managed by the Ansible role `llm_runtime`
 (templated unit + versioned `models.yaml`). Inside the cluster, a selectorless Service with pinned
-`Endpoints` (`llama.ai.svc` → `192.168.1.20:8080`) preserves the network contract; in front of it,
+`Endpoints` (`llama.ai.svc` → `192.168.1.70:8080`) preserves the network contract; in front of it,
 **LiteLLM Proxy**
 exposes an OpenAI-compatible `/v1` with virtual keys, budgets, fallbacks, Valkey cache, and
 Langfuse tracing.
@@ -233,7 +233,7 @@ to run platform workloads.
 
 **Decision.** The Jetson is **not** a Kubernetes node. It runs JetPack 7.2.x + `llama-server` as a
 systemd service, exposed on LAN port 8080. The cluster (2 x86 VMs) consumes it through an
-selectorless Service (`Endpoints` pinned to `192.168.1.20`) and an explicit Cilium egress policy.
+selectorless Service (`Endpoints` pinned to `192.168.1.70`) and an explicit Cilium egress policy.
 
 **Positive consequences.**
 - +450 MB for the model → **9B Q4 with 8k context** now fits comfortably.

@@ -1,0 +1,68 @@
+---
+- name: "{{ vm.name }} — check if the domain is defined"
+  ansible.builtin.set_fact:
+    vm_exists: "{{ vm.name in virsh_domains.stdout_lines }}"
+
+- name: "{{ vm.name }} — create the copy-on-write disk"
+  ansible.builtin.command: >
+    qemu-img create -f qcow2
+    -b {{ lab_vm_images_dir }}/{{ lab_vm_image_name }}
+    -F qcow2
+    {{ lab_vm_images_dir }}/{{ vm.name }}.qcow2 {{ vm.disk_gb }}G
+  args:
+    creates: "{{ lab_vm_images_dir }}/{{ vm.name }}.qcow2"
+
+- name: "{{ vm.name }} — create the cloud-init work directory"
+  ansible.builtin.file:
+    path: "/var/lib/libvirt/cloud-init/{{ vm.name }}"
+    state: directory
+    mode: "0711"
+
+- name: "{{ vm.name }} — render cloud-init files"
+  ansible.builtin.template:
+    src: "{{ item.src }}"
+    dest: "/var/lib/libvirt/cloud-init/{{ vm.name }}/{{ item.dest }}"
+    mode: "0600"
+  loop:
+    - { src: user-data.j2, dest: user-data }
+    - { src: meta-data.j2, dest: meta-data }
+    - { src: network-config.j2, dest: network-config }
+
+- name: "{{ vm.name }} — build the seed ISO"
+  ansible.builtin.command: >
+    cloud-localds --network-config=/var/lib/libvirt/cloud-init/{{ vm.name }}/network-config
+    /var/lib/libvirt/cloud-init/{{ vm.name }}/seed.iso
+    /var/lib/libvirt/cloud-init/{{ vm.name }}/user-data
+    /var/lib/libvirt/cloud-init/{{ vm.name }}/meta-data
+  args:
+    creates: "/var/lib/libvirt/cloud-init/{{ vm.name }}/seed.iso"
+
+- name: "{{ vm.name }} — define and start the domain"
+  ansible.builtin.command: >
+    virt-install
+    --name {{ vm.name }}
+    --memory {{ vm.memory_mb }}
+    --vcpus {{ vm.vcpus }},cores={{ vm.vcpus }},threads=1
+    --cpu host-passthrough
+    --disk path={{ lab_vm_images_dir }}/{{ vm.name }}.qcow2,format=qcow2,bus=virtio,cache=writeback
+    --disk path=/var/lib/libvirt/cloud-init/{{ vm.name }}/seed.iso,device=cdrom
+    --network bridge={{ lab_vm_bridge }},mac={{ vm.mac }},model=virtio
+    --os-variant {{ lab_vm_os_variant }}
+    --graphics none
+    --console pty,target_type=serial
+    --channel unix,target.type=virtio,target.name=org.qemu.guest_agent.0
+    --boot uefi,firmware.feature0.name=secure-boot,firmware.feature0.enabled=no
+    --import
+    --noautoconsole
+    --autostart
+  when: not vm_exists | bool
+
+- name: "{{ vm.name }} — start the domain if it is defined but stopped"
+  community.libvirt.virt:
+    name: "{{ vm.name }}"
+    state: running
+  when: vm_exists | bool
+
+- name: "{{ vm.name }} — report"
+  ansible.builtin.debug:
+    msg: "{{ vm.name }} -> {{ vm.ip }} ({{ vm.vcpus }} vCPU, {{ vm.memory_mb }} MB, {{ vm.disk_gb }} GB)"

@@ -1,0 +1,42 @@
+---
+# ---------------------------------------------------------------------------
+# Lab identity and network. Everything else derives from these values.
+# ---------------------------------------------------------------------------
+lab_domain: lab.internal
+lab_tld: internal
+
+lab_network: 192.168.1.0/24
+lab_network_cidr: "192.168.1.0/24"
+lab_gateway: 192.168.1.254
+lab_host_ip: 192.168.1.50
+lab_cp_ip: 192.168.1.51
+lab_dns_ip: "{{ lab_host_ip }}"
+lab_ingress_ip: 192.168.1.60
+lab_lb_pool_start: 192.168.1.60
+lab_lb_pool_stop: 192.168.1.65
+
+lab_timezone: America/Sao_Paulo
+lab_locale: en_US.UTF-8
+
+# Automation account, created by playbooks/init_user.yml.
+lab_admin_user: lab
+# Your own login on the server: source of the public keys, stays allowed in sshd.
+lab_personal_user: alfredo
+lab_ssh_key: "{{ lookup('env', 'HOME') }}/.ssh/id_ed25519"
+lab_ssh_pubkey: "{{ lookup('file', lab_ssh_key + '.pub') }}"
+
+# Git repository used by Argo CD (umbrella chart + app-of-apps).
+gitops_repo_url: "https://github.com/alfredocoj/argocd-umbrella-chart.git"
+gitops_revision: main
+
+# Tailscale. Leave empty to skip (lab still works on LAN only).
+tailscale_authkey: ""
+tailscale_advertise_routes: ""
+
+# ---------------------------------------------------------------------------
+# Feature toggles for optional, memory-hungry components.
+# Langfuse needs ClickHouse (~500 MB) and is disabled on an 8 GB host.
+# ---------------------------------------------------------------------------
+enable_langfuse: false
+enable_loki: false
+enable_forgejo: false

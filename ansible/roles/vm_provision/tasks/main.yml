@@ -1,0 +1,57 @@
+---
+- name: Ensure the image directory exists
+  ansible.builtin.file:
+    path: "{{ lab_vm_images_dir }}"
+    state: directory
+    mode: "0711"
+
+- name: Download the Debian cloud image
+  ansible.builtin.get_url:
+    url: "{{ lab_vm_image_url }}"
+    dest: "{{ lab_vm_images_dir }}/{{ lab_vm_image_name }}"
+    mode: "0644"
+    timeout: 120
+  register: base_image
+
+- name: Check which domains already exist
+  ansible.builtin.command: virsh list --all --name
+  register: virsh_domains
+  changed_when: false
+
+- name: Remove existing domains when a rebuild was requested
+  when: lab_vm_recreate | bool
+  block:
+    - name: Destroy and undefine {{ item.name }}
+      ansible.builtin.command: >
+        virsh destroy {{ item.name }}
+      failed_when: false
+      loop: "{{ lab_vms }}"
+
+    - name: Undefine {{ item.name }} with its storage
+      ansible.builtin.command: >
+        virsh undefine {{ item.name }} --nvram --remove-all-storage
+      failed_when: false
+      loop: "{{ lab_vms }}"
+
+    - name: Remove stale cloud-init state for {{ item.name }}
+      ansible.builtin.file:
+        path: "/var/lib/libvirt/cloud-init/{{ item.name }}"
+        state: absent
+      loop: "{{ lab_vms }}"
+
+- name: Provision each VM
+  ansible.builtin.include_tasks: vm.yml
+  loop: "{{ lab_vms }}"
+  loop_control:
+    loop_var: vm
+    label: "{{ vm.name }}"
+
+- name: Wait for the VMs to accept SSH
+  ansible.builtin.wait_for:
+    host: "{{ item.ip }}"
+    port: 22
+    delay: 5
+    timeout: "{{ lab_vm_boot_timeout }}"
+  loop: "{{ lab_vms }}"
+  loop_control:
+    label: "{{ item.name }} ({{ item.ip }})"

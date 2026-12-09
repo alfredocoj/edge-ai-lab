@@ -1,0 +1,26 @@
+# Shared Traefik middleware: HSTS, sane limits, no server banner.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: lab-headers
+  namespace: platform
+spec:
+  headers:
+    stsSeconds: 31536000
+    stsIncludeSubdomains: true
+    stsPreload: true
+    contentTypeNosniff: true
+    frameDeny: true
+    referrerPolicy: strict-origin-when-cross-origin
+    customRequestHeaders:
+      X-Forwarded-Proto: https
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: lab-ratelimit
+  namespace: platform
+spec:
+  rateLimit:
+    average: 50
+    burst: 100

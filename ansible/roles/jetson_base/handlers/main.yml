@@ -1,0 +1,10 @@
+---
+- name: Reload firewall
+  ansible.builtin.systemd:
+    name: jetson-firewall
+    state: restarted
+
+- name: Restart journald
+  ansible.builtin.systemd:
+    name: systemd-journald
+    state: restarted

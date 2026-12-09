@@ -1,0 +1,4 @@
+# Managed by Ansible — role nfs_server.
+# no_root_squash is required by the NFS subdir external provisioner, which runs
+# as root inside a pod and must create directories on behalf of PVCs.
+{{ lab_nfs_export }} {{ lab_network }}(rw,sync,no_subtree_check,no_root_squash)

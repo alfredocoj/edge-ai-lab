@@ -38,6 +38,6 @@ next to the hardware.
 | DHCP reservation .10 | srv-lab-01 | _pending_ |
 | DHCP reservation .11 | k8s-cp-01 | _pending_ |
 | DHCP reservation .12 | k8s-w-01 | _pending_ |
-| DHCP reservation .20 | jetson-01 | _pending_ |
+| DHCP reservation .70 | jetson-01 | _pending_ |
 | DHCP pool excludes .30-.49 | | _pending_ |
 | Tailscale tailnet | _pending_ (`tailscale status`) |

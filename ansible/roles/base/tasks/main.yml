@@ -1,0 +1,101 @@
+---
+- name: Update apt cache
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Install baseline packages
+  ansible.builtin.apt:
+    name: "{{ base_packages }}"
+    state: present
+
+- name: Safely upgrade installed packages (security only)
+  ansible.builtin.apt:
+    upgrade: safe
+    autoremove: true
+    dpkg_options: "force-confdef,force-confold"
+  when: base_upgrade | default(false) | bool
+
+- name: Set timezone
+  community.general.timezone:
+    name: "{{ lab_timezone }}"
+
+- name: Generate locale
+  community.general.locale_gen:
+    name: "{{ lab_locale }}"
+    state: present
+
+- name: Start and enable chrony
+  ansible.builtin.systemd:
+    name: chrony
+    enabled: true
+    state: started
+
+- name: Configure zram
+  ansible.builtin.template:
+    src: zramswap.j2
+    dest: /etc/default/zramswap
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart zramswap
+
+- name: Enable zramswap
+  ansible.builtin.systemd:
+    name: zramswap
+    enabled: true
+    state: started
+
+- name: Create the journald drop-in directory
+  ansible.builtin.file:
+    path: /etc/systemd/journald.conf.d
+    state: directory
+    mode: "0755"
+
+- name: Limit journald disk usage
+  ansible.builtin.copy:
+    dest: /etc/systemd/journald.conf.d/50-lab.conf
+    mode: "0644"
+    content: |
+      [Journal]
+      SystemMaxUse={{ base_journal_max_use }}
+      SystemMaxFileSize=50M
+      MaxRetentionSec=2week
+  notify: Restart journald
+
+- name: Enable unattended security upgrades
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/20auto-upgrades
+    mode: "0644"
+    content: |
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Unattended-Upgrade "1";
+      APT::Periodic::AutocleanInterval "7";
+
+- name: Apply baseline sysctl
+  ansible.posix.sysctl:
+    name: "{{ item.key }}"
+    value: "{{ item.value }}"
+    sysctl_file: /etc/sysctl.d/60-lab-base.conf
+    state: present
+    reload: true
+  loop: "{{ (base_sysctl | combine(lab_sysctl | default({})) | combine(k3s_host_sysctl | default({}))) | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+
+- name: Install qemu guest agent
+  ansible.builtin.apt:
+    name: qemu-guest-agent
+    state: present
+  when:
+    - ansible_virtualization_role | default('') == 'guest'
+    - ansible_virtualization_type | default('') | lower in ['kvm', 'qemu']
+
+- name: Enable qemu guest agent
+  ansible.builtin.systemd:
+    name: qemu-guest-agent
+    enabled: true
+    state: started
+  when:
+    - ansible_virtualization_role | default('') == 'guest'
+    - ansible_virtualization_type | default('') | lower in ['kvm', 'qemu']

@@ -1,0 +1,30 @@
+#!/bin/sh
+# Managed by Ansible — role jetson_base.
+# The Jetson is an inference endpoint, not a cluster node. Only the listed
+# ports are reachable, from the listed sources; everything else is dropped.
+# The Tegra kernel has no nft_ct/nft_counter, so this uses iptables-legacy
+# (conntrack match) in a dedicated chain and leaves Docker's chains alone.
+set -eu
+
+apply() {
+    ipt="$1"
+    "$ipt" -N LAB-INPUT 2>/dev/null || true
+    "$ipt" -F LAB-INPUT
+    "$ipt" -A LAB-INPUT -i lo -j ACCEPT
+    "$ipt" -A LAB-INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+    "$ipt" -A LAB-INPUT -m conntrack --ctstate INVALID -j DROP
+    "$ipt" -A LAB-INPUT -i tailscale+ -j ACCEPT
+}
+
+apply iptables
+iptables -A LAB-INPUT -p icmp -j ACCEPT
+{% for rule in jetson_firewall_rules %}
+iptables -A LAB-INPUT -p tcp --dport {{ rule.port }} -s {{ rule.source }} -m comment --comment "{{ rule.comment }}" -j ACCEPT
+{% endfor %}
+iptables -A LAB-INPUT -j DROP
+iptables -C INPUT -j LAB-INPUT 2>/dev/null || iptables -I INPUT 1 -j LAB-INPUT
+
+apply ip6tables
+ip6tables -A LAB-INPUT -p ipv6-icmp -j ACCEPT
+ip6tables -A LAB-INPUT -j DROP
+ip6tables -C INPUT -j LAB-INPUT 2>/dev/null || ip6tables -I INPUT 1 -j LAB-INPUT

@@ -1,0 +1,43 @@
+---
+- name: Create the k3s configuration directory
+  ansible.builtin.file:
+    path: "{{ k3s_config_dir }}"
+    state: directory
+    mode: "0700"
+
+- name: Render the k3s agent configuration
+  ansible.builtin.template:
+    src: config.yaml.j2
+    dest: "{{ k3s_config_dir }}/config.yaml"
+    mode: "0600"
+  notify: Restart k3s-agent
+
+- name: Read the installed k3s version
+  ansible.builtin.command: k3s --version
+  register: k3s_installed
+  changed_when: false
+  failed_when: false
+
+- name: Install or upgrade the k3s agent
+  ansible.builtin.shell: |
+    set -o pipefail
+    curl -sfL https://get.k3s.io | \
+      INSTALL_K3S_VERSION={{ k3s_version }} \
+      K3S_URL={{ k3s_server_url }} \
+      K3S_TOKEN={{ hostvars[groups['k3s_server'][0]].k3s_token }} \
+      sh -s - agent
+  args:
+    executable: /bin/bash
+  when: >-
+    k3s_installed.rc != 0 or
+    k3s_version not in (k3s_installed.stdout | default(''))
+  no_log: true
+  notify: Restart k3s-agent
+
+- name: Wait for the agent to register
+  ansible.builtin.command: systemctl is-active k3s-agent
+  register: agent_state
+  changed_when: false
+  retries: 30
+  delay: 5
+  until: agent_state.stdout | trim == 'active'

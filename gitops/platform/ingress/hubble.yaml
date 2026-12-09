@@ -1,0 +1,22 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: hubble
+  namespace: platform
+  annotations:
+    cert-manager.io/cluster-issuer: lab-ca
+    traefik.ingress.kubernetes.io/router.middlewares: platform-lab-headers@kubernetescrd
+spec:
+  tls:
+    - hosts: [hubble.lab.internal]
+      secretName: hubble-tls
+  rules:
+    - host: hubble.lab.internal
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: hubble-ui
+                port: { number: 80 }

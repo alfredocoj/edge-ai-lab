@@ -1,0 +1,15 @@
+# Managed by Ansible — role k3s_agent.
+server: {{ k3s_server_url }}
+token: "{{ hostvars[groups['k3s_server'][0]].k3s_token }}"
+{% for key, value in k3s_agent_flags.items() %}
+{% if value is string %}
+{{ key }}: "{{ value }}"
+{% elif value is number %}
+{{ key }}: {{ value }}
+{% elif value is sequence %}
+{{ key }}:
+{% for item in value %}
+  - "{{ item }}"
+{% endfor %}
+{% endif %}
+{% endfor %}

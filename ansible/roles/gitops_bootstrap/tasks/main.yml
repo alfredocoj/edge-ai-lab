@@ -1,0 +1,146 @@
+---
+# P3 — install Argo CD and hand the cluster over to Git.
+# From this point on, Ansible does not manage workloads; Argo CD does.
+
+- name: Check whether the secrets file already exists on the control node
+  ansible.builtin.stat:
+    path: "{{ lab_secrets_file }}"
+  delegate_to: localhost
+  become: false
+  register: lab_secrets_stat
+
+- name: Load existing secrets
+  ansible.builtin.include_vars:
+    file: "{{ lab_secrets_file }}"
+    name: lab_secrets
+  when: lab_secrets_stat.stat.exists
+  no_log: true
+
+- name: Generate first-run secrets
+  when:
+    - not lab_secrets_stat.stat.exists
+    - lab_secrets_generate | bool
+  block:
+    - name: Create random passwords
+      ansible.builtin.set_fact:
+        lab_secrets:
+          minio_root_user: labadmin
+          minio_root_password: "{{ lookup('password', '/dev/null length=28 chars=ascii_letters,digits') }}"
+          postgres_password: "{{ lookup('password', '/dev/null length=28 chars=ascii_letters,digits') }}"
+          valkey_password: "{{ lookup('password', '/dev/null length=28 chars=ascii_letters,digits') }}"
+          keycloak_admin_password: "{{ lookup('password', '/dev/null length=28 chars=ascii_letters,digits') }}"
+          grafana_admin_password: "{{ lookup('password', '/dev/null length=28 chars=ascii_letters,digits') }}"
+          litellm_master_key: "sk-{{ lookup('password', '/dev/null length=40 chars=ascii_letters,digits') }}"
+          litellm_salt_key: "{{ lookup('password', '/dev/null length=40 chars=ascii_letters,digits') }}"
+      no_log: true
+
+    - name: Persist the secrets on the control node
+      ansible.builtin.copy:
+        dest: "{{ lab_secrets_file }}"
+        mode: "0600"
+        content: "{{ lab_secrets | to_nice_yaml }}"
+      delegate_to: localhost
+      become: false
+      no_log: true
+
+- name: Fail early when there are no secrets
+  ansible.builtin.assert:
+    that:
+      - lab_secrets is defined
+      - lab_secrets.minio_root_password is defined
+    fail_msg: >-
+      No secrets available. Either let Ansible generate them
+      (lab_secrets_generate=true) or provide {{ lab_secrets_file }}.
+
+- name: Create the secrets namespace
+  ansible.builtin.command: >-
+    k3s kubectl create namespace {{ lab_secrets_namespace }} --dry-run=client -o yaml
+  register: lab_ns_manifest
+  changed_when: false
+
+- name: Apply the secrets namespace
+  ansible.builtin.command: k3s kubectl apply -f -
+  args:
+    stdin: "{{ lab_ns_manifest.stdout }}"
+  register: lab_ns_apply
+  changed_when: "'created' in lab_ns_apply.stdout"
+
+- name: Publish the lab secrets into the cluster
+  ansible.builtin.shell: >-
+    k3s kubectl -n {{ lab_secrets_namespace }} create secret generic {{ lab_secrets_name }}
+    {% for k, v in lab_secrets.items() %}{{ '--from-literal=' ~ k ~ '=' ~ v }} {% endfor %}
+    --dry-run=client -o yaml | k3s kubectl apply -f -
+  args:
+    executable: /bin/bash
+  no_log: true
+  changed_when: false
+
+# Once the root application exists, Git owns Argo CD: never reinstall over it.
+- name: Check whether GitOps is already bootstrapped
+  ansible.builtin.command: k3s kubectl -n {{ argocd_namespace }} get application lab-root
+  register: gitops_root
+  changed_when: false
+  failed_when: false
+
+- name: Bootstrap Argo CD from the umbrella chart
+  when: gitops_root.rc != 0
+  environment:
+    KUBECONFIG: "{{ k3s_kubeconfig }}"
+  block:
+    - name: Install git
+      ansible.builtin.apt:
+        name: git
+        state: present
+
+    - name: Clone the umbrella repository
+      ansible.builtin.git:
+        repo: "{{ gitops_repo_url }}"
+        dest: "{{ gitops_checkout_dir }}"
+        version: "{{ gitops_revision }}"
+        force: true
+
+    - name: Add the Argo Helm repository
+      ansible.builtin.command: helm repo add --force-update argo https://argoproj.github.io/argo-helm
+      changed_when: false
+
+    - name: Fetch the chart dependencies
+      ansible.builtin.command: helm dependency build {{ gitops_checkout_dir }}/charts/argo-cd
+      changed_when: true
+
+    - name: Install Argo CD
+      ansible.builtin.command: >-
+        helm upgrade --install {{ argocd_release }} {{ gitops_checkout_dir }}/charts/argo-cd
+        --namespace {{ argocd_namespace }} --create-namespace
+        --values {{ gitops_checkout_dir }}/charts/argo-cd/values.yaml
+        --values {{ gitops_checkout_dir }}/charts/argo-cd/values-lab.yaml
+        --wait --timeout 15m
+      changed_when: true
+
+    - name: Render the root application
+      ansible.builtin.command: >-
+        helm template lab-root {{ gitops_checkout_dir }}/charts/lab-root
+        --set repoURL={{ gitops_repo_url }}
+        --set targetRevision={{ gitops_revision }}
+        --show-only templates/root.yaml
+      register: root_manifest
+      changed_when: false
+
+    - name: Apply the root application
+      ansible.builtin.command: k3s kubectl apply -f -
+      args:
+        stdin: "{{ root_manifest.stdout }}"
+      changed_when: true
+
+    - name: Hand the Argo CD release over to Argo CD (drop Helm's bookkeeping)
+      ansible.builtin.command: >-
+        k3s kubectl -n {{ argocd_namespace }} delete secret
+        -l owner=helm,name={{ argocd_release }}
+      changed_when: true
+
+- name: Report GitOps status
+  ansible.builtin.debug:
+    msg:
+      - "Argo CD   : https://{{ argocd_ingress_host }}"
+      - "Root app  : charts/lab-root @ {{ gitops_revision }}"
+      - "Password  : make argocd-password"
+      - "Note      : sync depends on the branch being pushed to {{ gitops_repo_url }}."

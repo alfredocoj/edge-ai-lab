@@ -1,0 +1,49 @@
+# The `secrets` namespace is populated by Ansible (role gitops_bootstrap) from
+# ~/.lab-secrets.yml. SOPS files can be layered on top without changing this.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: eso-store
+  namespace: external-secrets
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: eso-store-reader
+rules:
+  - apiGroups: [""]
+    resources: ["secrets", "configmaps"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: eso-store-reader
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: eso-store-reader
+subjects:
+  - kind: ServiceAccount
+    name: eso-store
+    namespace: external-secrets
+---
+apiVersion: external-secrets.io/v1beta1
+kind: ClusterSecretStore
+metadata:
+  name: lab-store
+spec:
+  provider:
+    kubernetes:
+      remoteNamespace: secrets
+      server:
+        url: https://kubernetes.default.svc
+        caProvider:
+          type: ConfigMap
+          name: kube-root-ca.crt
+          key: ca.crt
+          namespace: secrets
+      auth:
+        serviceAccount:
+          name: eso-store
+          namespace: external-secrets

@@ -1,0 +1,19 @@
+---
+# k3s cluster-wide settings (applies to cp and worker)
+k3s_config_dir: /etc/rancher/k3s
+k3s_cluster_cidr: 10.42.0.0/16
+k3s_service_cidr: 10.43.0.0/16
+k3s_api_port: 6443
+
+# The server advertises a stable address for agents.
+k3s_server_url: "https://{{ lab_cp_ip }}:6443"
+
+# Node-level tuning for 4 GB VMs.
+k3s_host_sysctl:
+  vm.swappiness: 100
+  vm.overcommit_memory: 1
+  kernel.panic: 10
+  kernel.panic_on_oops: 1
+
+# Cilium takes over kube-proxy and LB.
+cilium_lb_pool_name: lab-pool

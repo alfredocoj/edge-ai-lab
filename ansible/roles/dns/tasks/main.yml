@@ -1,0 +1,57 @@
+---
+- name: Install dnsmasq
+  ansible.builtin.apt:
+    name: dnsmasq
+    state: present
+
+- name: Check whether systemd-resolved is active
+  ansible.builtin.command: systemctl is-active systemd-resolved
+  register: dns_resolved
+  changed_when: false
+  failed_when: false
+
+- name: Free port 53 by disabling systemd-resolved
+  when: dns_resolved.stdout | trim == 'active'
+  block:
+    - name: Stop and disable systemd-resolved
+      ansible.builtin.systemd:
+        name: systemd-resolved
+        enabled: false
+        state: stopped
+
+    - name: Point resolv.conf at the local resolver
+      ansible.builtin.copy:
+        dest: /etc/resolv.conf
+        mode: "0644"
+        content: |
+          nameserver 127.0.0.1
+          nameserver 1.1.1.1
+          options edns0 trust-ad
+
+- name: Configure the lab zone
+  ansible.builtin.template:
+    src: lab.conf.j2
+    dest: /etc/dnsmasq.d/lab.conf
+    mode: "0644"
+  notify: Restart dnsmasq
+
+- name: Enable and start dnsmasq
+  ansible.builtin.systemd:
+    name: dnsmasq
+    enabled: true
+    state: started
+
+- name: Load the new configuration before testing it
+  ansible.builtin.meta: flush_handlers
+
+- name: Verify the wildcard resolves
+  ansible.builtin.command: dig +short argocd.{{ lab_domain }} @127.0.0.1
+  register: dns_probe
+  changed_when: false
+  retries: 5
+  delay: 2
+  until: dns_probe.stdout | trim == lab_ingress_ip
+
+- name: Report DNS
+  ansible.builtin.debug:
+    msg: "*.{{ lab_domain }} -> {{ dns_probe.stdout | trim }}"

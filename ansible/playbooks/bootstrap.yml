@@ -1,0 +1,18 @@
+---
+# One-shot: hypervisor + VMs + cluster + GitOps.
+# Re-running is safe; use --check first to preview.
+- import_playbook: site.yml
+- import_playbook: vm_provision.yml
+- import_playbook: k8s.yml
+
+- name: Done
+  hosts: hypervisors
+  tasks:
+    - name: Next steps
+      ansible.builtin.debug:
+        msg:
+          - "Argo CD  : https://argocd.{{ lab_domain }} (make argocd-password)"
+          - "Headlamp : https://headlamp.{{ lab_domain }} (make headlamp-token)"
+          - "Grafana  : https://grafana.{{ lab_domain }}"
+          - "DNS      : point your workstation at {{ lab_dns_ip }} to resolve *.{{ lab_domain }}"
+          - "Verify   : make verify"

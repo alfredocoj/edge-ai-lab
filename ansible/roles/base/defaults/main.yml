@@ -1,0 +1,35 @@
+---
+base_packages:
+  - ca-certificates
+  - curl
+  - gnupg
+  - jq
+  - less
+  - htop
+  - vim-tiny
+  - chrony
+  - locales
+  - zram-tools
+  - unattended-upgrades
+  - apt-listchanges
+  - rsync
+  - sudo
+  - netcat-openbsd
+  - nfs-common             # nodes mount NFS volumes with it
+  - dnsutils
+  - tcpdump
+  - smartmontools
+
+base_zram_percent: 25          # 25% of RAM, zstd-compressed
+base_zram_algo: zstd
+base_journal_max_use: 200M
+base_swapfile: false
+
+base_sysctl:
+  fs.inotify.max_user_watches: 524288
+  fs.file-max: 2097152
+  net.core.somaxconn: 4096
+  net.ipv4.tcp_fin_timeout: 15
+  net.ipv4.tcp_keepalive_time: 300
+  kernel.kptr_restrict: 2
+  kernel.dmesg_restrict: 1

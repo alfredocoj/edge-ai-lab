@@ -1,0 +1,7 @@
+---
+k3s_agent_flags:
+  node-ip: "{{ ansible_host }}"
+  node-external-ip: "{{ ansible_host }}"
+  kubelet-arg:
+    - "max-pods=110"
+    - "eviction-hard=memory.available<5%"

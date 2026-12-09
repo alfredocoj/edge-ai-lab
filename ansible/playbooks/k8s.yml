@@ -1,0 +1,54 @@
+---
+# P2/P3 — Kubernetes nodes: baseline, control plane, workers, Cilium, GitOps.
+# Safe to re-run: every role is idempotent.
+
+- name: Node baseline (all cluster nodes)
+  hosts: k3s_cluster
+  become: true
+  gather_facts: false
+  pre_tasks:
+    - name: Wait for the VM to accept connections
+      ansible.builtin.wait_for_connection:
+        timeout: 300
+
+    - name: Wait for cloud-init to finish
+      ansible.builtin.command: cloud-init status --wait
+      register: cloud_init
+      changed_when: false
+      failed_when: cloud_init.rc not in [0, 2]   # 2 = finished with warnings
+
+    - name: Gather facts
+      ansible.builtin.setup:
+  roles:
+    - base
+    - hardening
+
+- name: Control plane
+  hosts: k3s_server
+  become: true
+  roles:
+    - k3s_server
+  post_tasks:
+    - name: Read the node token for the workers
+      ansible.builtin.slurp:
+        src: /var/lib/rancher/k3s/server/node-token
+      register: k3s_token_raw
+      no_log: true
+
+    - name: Expose the token to the worker play
+      ansible.builtin.set_fact:
+        k3s_token: "{{ k3s_token_raw.content | b64decode | trim }}"
+      no_log: true
+
+- name: Workers
+  hosts: k3s_agents
+  become: true
+  roles:
+    - k3s_agent
+
+- name: Networking (Cilium) and GitOps bootstrap
+  hosts: k3s_server
+  become: true
+  roles:
+    - cilium
+    - gitops_bootstrap

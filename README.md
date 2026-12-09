@@ -18,22 +18,18 @@ Everything that exists in the lab comes from two places:
 1. **`ansible/`** — everything *host*-level: OS, kernel, KVM, VMs, Jetson runtime, k3s.
 2. **`gitops/`** — everything *cluster*-level: Argo CD reconciles it; no manual `kubectl apply`.
 
-## Target hardware
+## Target hardware and addressing
 
-| Node | Hardware | Role |
-|---|---|---|
-| `srv-lab-01` | x86_64, 4 vCPU, 8 GB RAM, 250 GB SSD + 1 TB HDD | Hypervisor (KVM) + nodes `cp-01` and `w-01` |
-| `jetson-01` | Jetson Orin Nano Super 8 GB, ARM64, GPU Ampere sm_87, NVMe | LLM inference server (bare metal, outside the cluster) |
+| Node | IP | Size | Role |
+|---|---|---|---|
+| `srv-lab-01` | `192.168.1.50` | 4 cores, 16 GB, 250 GB SSD + 1 TB HDD | KVM hypervisor, DNS, NFS |
+| `k8s-cp-01` | `192.168.1.51` | 2 vCPU, 4 GB, 40 GB | k3s control plane |
+| `k8s-w-01` | `192.168.1.52` | 2 vCPU, 4.5 GB, 80 GB | k3s worker |
+| `k8s-w-02` | `192.168.1.53` | 2 vCPU, 4.5 GB, 80 GB | k3s worker |
+| `jetson-01` | `192.168.1.70` | Jetson Orin Nano Super 8 GB | LLM inference (outside the cluster) |
 
-## Confirmed facts
-
-| Item | Value |
-|---|---|
-| x86 disks | 250 GB SSD (OS + VM disks) and 1 TB HDD (NFS, backups, images) |
-| Jetson | Newly purchased, JetPack version to be verified at P0 |
-| Remote access | **Tailscale** (WireGuard-compatible, zero config) |
-| LAN | `192.168.1.0/24`, gateway `192.168.1.254`, DHCP with static reservations available |
-| x86 RAM | 8 GB for now (lean profile; 32 GB is the #1 upgrade) |
+LAN `192.168.1.0/24`, gateway `192.168.1.254`. LoadBalancer pool `.60`–`.65` (`.60` is the ingress,
+`*.lab.internal`). `.54`–`.59` are spare.
 
 ## Repository layout
 
@@ -42,7 +38,7 @@ ansible/
   ansible.cfg                  defaults (inventory, roles, pipelining)
   requirements.yml             collections: general, libvirt, posix, kubernetes
   inventory/hosts.yml          srv-lab-01, k8s-cp-01, k8s-w-01, jetson-01
-  group_vars/                  network, versions, VM definitions, cluster, jetson
+  inventory/group_vars/        network, versions, VM definitions, cluster, jetson
   playbooks/                   site (P1), vm_provision (P2), k8s (P2-P3),
                                jetson (P6), bootstrap, destroy
   roles/
@@ -76,38 +72,51 @@ namespace baseline generation), External Secrets Operator, VictoriaMetrics + Gra
 
 **Jetson** — JetPack baseline (no desktop, MAXN_SUPER + `jetson_clocks`), llama.cpp built from
 source with CUDA `sm_87`, GGUF model with checksum verification, `llama-server` as a systemd unit,
-nftables allowing `:8080` only from `k8s-w-01` (and `srv-lab-01` for smoke tests).
+a LAN-only firewall (iptables, because the Tegra kernel has no nft conntrack) allowing `:8080` only from `k8s-w-01` (and `srv-lab-01` for smoke tests).
 
 ## Prerequisites
 
 | Requirement | Why |
 |---|---|
-| Ansible 2.17+ on the workstation (Linux/WSL/macOS — Ansible has no native Windows support) | the whole host layer |
-| `ansible-galaxy collection install -r ansible/requirements.yml` | `make deps` |
-| SSH key `~/.ssh/id_ed25519_lab` for user `lab` on all three hosts | inventory default |
-| A git remote reachable by the cluster | Argo CD reads manifests from git, not from disk |
-| Tailscale auth key (`group_vars/all/main.yml`) | optional; the lab also works LAN-only |
-| DHCP reservations `.10 .11 .12 .20`, pool excluding `.30–.49` | IP stability and the LB pool |
+| Ansible 2.17+ and `make` in Linux/WSL/macOS (no native Windows support) | runs everything |
+| `~/.ssh/id_ed25519` and `id_ed25519.pub` inside that environment, with the public key in `authorized_keys` on `.50` | SSH to hosts and VMs |
+| Your user (`alfredo`) can SSH to `.50` with that key and use `sudo` (static IP, `sudo` installed, key copied: see [`docs/08-host-prerequisites.md`](docs/08-host-prerequisites.md)) | `make init-user` |
+| `.51`–`.65` excluded from the router's DHCP pool | static IPs |
+| Physical or remote console on `.50` | the bridge switch can drop SSH |
+| [argocd-umbrella-chart](https://github.com/alfredocoj/argocd-umbrella-chart) pushed with `charts/lab-root` | Argo CD reads from git |
 
 ## Getting started
 
 ```bash
-make plan          # plan, decisions and the pending P0 checklist
-make deps          # install the Ansible collections
-make check         # syntax-check every playbook
-make host          # P1: hypervisor (Debian, KVM, NFS, DNS, Tailscale)
-make vms           # P2a: k8s-cp-01 and k8s-w-01 via cloud-init
-make k8s           # P2b/P3: k3s, Cilium, Argo CD, root application
+make deps          # Ansible collections
+make check         # syntax-check the playbooks
+make init-user     # once: create the 'lab' account and copy your public keys to it
+make host          # P1: static IP on br0, KVM, NFS, DNS
+make vms           # P2: three VMs via cloud-init
+make k8s           # P3: k3s, Cilium, Argo CD, root application
 make kubeconfig    # ~/.kube/lab
-make llm           # P6: Jetson runtime + model + service
-make verify        # acceptance checklist
-make smoke         # protocol test of every platform service
+make verify
 ```
 
-Dry-run first if you prefer: `cd ansible && ansible-playbook playbooks/site.yml --check --diff`.
+`make bootstrap` runs `host`, `vms` and `k8s` in one go.
 
-Argo CD then owns the cluster: `https://argocd.lab.internal`, password via
-`make argocd-password`. Change a manifest in `gitops/`, push, and it reconciles.
+Until the umbrella branch is merged into `main`, point the bootstrap at it:
+`cd ansible && ANSIBLE_CONFIG=$PWD/ansible.cfg ansible-playbook playbooks/k8s.yml -e gitops_revision=feat/lab-bootstrap`
+
+## Day-to-day management
+
+| Task | Command or URL |
+|---|---|
+| VMs | `make vm-list`, `vm-start`, `vm-stop`, `vm-console` (`NAME=...`) |
+| Cluster in a terminal | `k9s`, `kubectl`, `argocd` on `k8s-cp-01` (`sudo -i`) |
+| Argo CD | `https://argocd.lab.internal`, `make argocd-password` |
+| Headlamp | `https://headlamp.lab.internal`, `make headlamp-token [ROLE=admin]` |
+| Grafana | `https://grafana.lab.internal` |
+| Add or remove a service | set `enabled` in the umbrella repo's `charts/lab-root/values.yaml`, then push |
+
+`*.lab.internal` resolves only if your workstation uses `192.168.1.50` as DNS.
+
+`gitops/` in this repository is superseded by the umbrella repository and is no longer applied.
 
 ## Documentation
 
@@ -121,11 +130,12 @@ Argo CD then owns the cluster: `https://argocd.lab.internal`, password via
 | [`docs/05-security.md`](docs/05-security.md) | Kyverno, Pod Security, NetworkPolicy, supply chain, secrets |
 | [`docs/06-roadmap.md`](docs/06-roadmap.md) | Phases P0–P8 with tasks and acceptance criteria |
 | [`docs/07-operations.md`](docs/07-operations.md) | Runbooks: backup, restore, upgrade, troubleshooting, cost |
+| [`docs/08-host-prerequisites.md`](docs/08-host-prerequisites.md) | Manual setup of `.50` before Ansible: static IP, SSH, sudo, key, password off |
 | [`docs/inventory.md`](docs/inventory.md) | P0 worksheet — fill with the real hardware facts |
 
 ## Stack (100% open source)
 
-`Debian 13` · `KVM/libvirt` · `k3s (2 nodes)` · `Cilium` · `Argo CD` · `Kyverno` · `Traefik` ·
+`Debian 13` · `KVM/libvirt` · `k3s (3 nodes)` · `Cilium` · `Argo CD` · `Kyverno` · `Traefik` ·
 `cert-manager` · `VictoriaMetrics + Grafana` · `OpenCost` · `MinIO` · `CloudNativePG` · `Valkey` ·
 `Strimzi (Kafka)` · `ElasticMQ` · `Mailpit` · `ntfy` · `Keycloak` · `LiteLLM` · `llama.cpp`
 

@@ -1,0 +1,3 @@
+---
+lab_vm_recreate: false
+lab_vm_boot_timeout: 300

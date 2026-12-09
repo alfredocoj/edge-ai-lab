@@ -34,7 +34,7 @@ add control-plane overhead. Isolation is by namespace + NetworkPolicy + Resource
 **Jetson outside the cluster (ADR-012).** It is an *inference endpoint*, not a node: it gains
 ~450 MB for the model and removes all GPU-in-Kubernetes complexity on Tegra. The network contract
 is stabilized by a selectorless Service with pinned `Endpoints` (`llama.ai.svc` →
-`192.168.1.20:8080`), so applications never
+`192.168.1.70:8080`), so applications never
 know (or care) where the model runs.
 
 ## 2. Inventory
@@ -44,7 +44,7 @@ know (or care) where the model runs.
 | `srv-lab-01` | hypervisor | 4 | 8 GB | 250 GB SSD + 1 TB HDD | `.10` |
 | `k8s-cp-01` | k3s server | 1 | 2.5 GB | 40 GB qcow2 (SSD) | `.11` |
 | `k8s-w-01` | k3s agent | 3 | 4 GB | 120 GB qcow2 (SSD) | `.12` |
-| `jetson-01` | inference (outside the cluster) | 6 | 8 GB | NVMe (≥ 512 GB) | `.20` |
+| `jetson-01` | inference (outside the cluster) | 6 | 8 GB | NVMe (≥ 512 GB) | `.70` |
 
 > CPU: `cp` with 1 vCPU (idle control plane) and `w` with 3 vCPU — the worker runs everything that
 > matters. `cpu mode=host-passthrough`, no overcommit. 4 vCPU total = 4 physical threads.
@@ -55,9 +55,9 @@ know (or care) where the model runs.
 |---|---|
 | LAN | `192.168.1.0/24` (`lab_network` in `group_vars`) |
 | Gateway | **`192.168.1.254`** |
-| Bridge | `br0` on the host, `192.168.1.10/24` |
-| DHCP | Router-managed; reservations for `.10 .11 .12 .20`; **pool `.30–.49` excluded** |
-| Internal DNS | `dnsmasq` on the host (`192.168.1.10:53`) + CoreDNS `forward` |
+| Bridge | `br0` on the host, `192.168.1.51/24` |
+| DHCP | Router-managed; reservations for `.10 .11 .12 .70`; **pool `.30–.49` excluded** |
+| Internal DNS | `dnsmasq` on the host (`192.168.1.51:53`) + CoreDNS `forward` |
 | Ingress VIP | `192.168.1.30` (Cilium LB IPAM / L2 announcement) |
 | LoadBalancer pool | `192.168.1.30–192.168.1.49` |
 | Domain | `lab.internal` (wildcard `*.lab.internal → .30`) |
@@ -68,10 +68,10 @@ know (or care) where the model runs.
 
 | IP | MAC target | Device |
 |---|---|---|
-| `192.168.1.10` | srv-lab-01 NIC | hypervisor + DNS |
-| `192.168.1.11` | k8s-cp-01 (libvirt MAC fixed in `vms.yml`) | control plane |
+| `192.168.1.51` | srv-lab-01 NIC | hypervisor + DNS |
+| `192.168.1.52` | k8s-cp-01 (libvirt MAC fixed in `vms.yml`) | control plane |
 | `192.168.1.12` | k8s-w-01 (libvirt MAC fixed in `vms.yml`) | worker |
-| `192.168.1.20` | jetson-01 | inference |
+| `192.168.1.70` | jetson-01 | inference |
 
 Fixed libvirt MAC addresses matter: with reservations keyed on MAC, a recreated VM keeps the same
 IP. They are declared once in `ansible/group_vars/all/vms.yml`.

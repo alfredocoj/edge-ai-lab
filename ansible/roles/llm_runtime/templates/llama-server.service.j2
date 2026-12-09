@@ -1,0 +1,28 @@
+[Unit]
+Description=llama.cpp OpenAI-compatible server ({{ llama_active_profile }})
+Documentation=https://github.com/ggml-org/llama.cpp
+After=network-online.target jetson-perf.service
+Wants=network-online.target jetson-perf.service
+
+[Service]
+Type=simple
+User={{ llama_service_user }}
+Group={{ llama_service_user }}
+# Jetson GPU devices (/dev/nvmap, /dev/nvhost-*) are root:video 0660
+SupplementaryGroups=video
+EnvironmentFile=/etc/llama/env
+WorkingDirectory={{ llama_models_dir }}
+ExecStart={{ llama_bin_dir }}/llama-server \
+  --model {{ llama_models_dir }}/{{ llama_profile.file }} \
+  --ctx-size {{ llama_profile.ctx }} \
+  --parallel {{ llama_profile.parallel }} \
+  {{ (llama_base_args + llama_extra_args) | map("string") | join(" ") }}
+Restart=always
+RestartSec=5
+TimeoutStopSec=30
+LimitNOFILE=65535
+OOMScoreAdjust=-500
+Nice=-5
+
+[Install]
+WantedBy=multi-user.target

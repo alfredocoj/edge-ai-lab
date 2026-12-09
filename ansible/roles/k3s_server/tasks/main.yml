@@ -1,0 +1,76 @@
+---
+- name: Create the k3s configuration directory
+  ansible.builtin.file:
+    path: "{{ k3s_config_dir }}"
+    state: directory
+    mode: "0700"
+
+- name: Render the k3s server configuration
+  ansible.builtin.template:
+    src: config.yaml.j2
+    dest: "{{ k3s_config_dir }}/config.yaml"
+    mode: "0600"
+  notify: Restart k3s
+
+- name: Read the installed k3s version
+  ansible.builtin.command: k3s --version
+  register: k3s_installed
+  changed_when: false
+  failed_when: false
+
+- name: Install or upgrade k3s
+  ansible.builtin.shell: |
+    set -o pipefail
+    curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION={{ k3s_version }} sh -s - server
+  args:
+    executable: /bin/bash
+  when: >-
+    k3s_installed.rc != 0 or
+    k3s_version not in (k3s_installed.stdout | default(''))
+  notify: Restart k3s
+
+- name: Wait for the API server
+  ansible.builtin.command: >
+    k3s kubectl get nodes --no-headers
+  register: k3s_nodes
+  changed_when: false
+  retries: 40
+  delay: 5
+  until: k3s_nodes.rc == 0
+
+- name: Install Helm on the control plane
+  ansible.builtin.shell: |
+    set -o pipefail
+    curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 \
+      | DESIRED_VERSION={{ helm_version }} bash
+  args:
+    creates: /usr/local/bin/helm
+
+- name: Install k9s (terminal UI for the cluster)
+  ansible.builtin.apt:
+    deb: "https://github.com/derailed/k9s/releases/download/{{ k9s_version }}/k9s_linux_amd64.deb"
+
+- name: Install the Argo CD CLI
+  ansible.builtin.get_url:
+    url: "https://github.com/argoproj/argo-cd/releases/download/{{ argocd_cli_version }}/argocd-linux-amd64"
+    dest: /usr/local/bin/argocd
+    mode: "0755"
+
+- name: Point root's kubectl, helm and k9s at the cluster
+  ansible.builtin.lineinfile:
+    path: /root/.profile
+    line: "export KUBECONFIG={{ k3s_config_dir }}/k3s.yaml"
+
+- name: Add the Cilium Helm repository
+  ansible.builtin.command: helm repo add cilium https://helm.cilium.io/
+  register: helm_repo
+  changed_when: "'already exists' not in helm_repo.stdout"
+  failed_when: helm_repo.rc != 0 and 'already exists' not in helm_repo.stdout
+
+- name: Update the Helm repository index
+  ansible.builtin.command: helm repo update
+  changed_when: false
+
+- name: Expose the kubeconfig path to later roles
+  ansible.builtin.set_fact:
+    k3s_kubeconfig: "{{ k3s_config_dir }}/k3s.yaml"

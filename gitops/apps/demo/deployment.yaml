@@ -1,0 +1,54 @@
+# Smoke-test workload: proves ingress, TLS, DNS and the namespace baseline.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: demo
+  namespace: apps-demo
+  labels:
+    app.kubernetes.io/name: demo
+    app.kubernetes.io/part-of: lab
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: demo
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: demo
+        app.kubernetes.io/part-of: lab
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: demo
+          image: docker.io/traefik/whoami:v1.10.3
+          args: ["--port=8080"]
+          ports:
+            - { name: http, containerPort: 8080 }
+          resources:
+            requests: { cpu: 20m, memory: 32Mi }
+            limits: { cpu: 200m, memory: 64Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          readinessProbe:
+            tcpSocket: { port: 8080 }
+            initialDelaySeconds: 3
+          livenessProbe:
+            tcpSocket: { port: 8080 }
+            initialDelaySeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: demo
+  namespace: apps-demo
+spec:
+  selector:
+    app.kubernetes.io/name: demo
+  ports:
+    - { name: http, port: 80, targetPort: 8080 }

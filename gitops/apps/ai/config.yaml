@@ -1,0 +1,50 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: litellm-config
+  namespace: ai
+data:
+  config.yaml: |
+    model_list:
+      # Both names point at the same llama-server; the active profile on the
+      # Jetson decides which model actually answers. Swapping the profile never
+      # requires a cluster change.
+      - model_name: lab-fast
+        litellm_params:
+          model: openai/local
+          api_base: http://llama.ai.svc.cluster.local:8080/v1
+          api_key: sk-none
+        model_info:
+          mode: chat
+      - model_name: lab-deep
+        litellm_params:
+          model: openai/local
+          api_base: http://llama.ai.svc.cluster.local:8080/v1
+          api_key: sk-none
+        model_info:
+          mode: chat
+
+    litellm_settings:
+      drop_params: true
+      request_timeout: 300
+      num_retries: 1
+      cache: true
+      cache_params:
+        type: redis
+        host: valkey.data.svc.cluster.local
+        port: 6379
+        password: os.environ/VALKEY_PASSWORD
+        ttl: 3600
+      callbacks: []
+      telemetry: false
+
+    router_settings:
+      routing_strategy: simple-shuffle
+      allowed_fails: 1
+      fallbacks:
+        - lab-fast: [lab-deep]
+
+    general_settings:
+      master_key: os.environ/LITELLM_MASTER_KEY
+      database_url: os.environ/DATABASE_URL
+      store_model_in_db: false

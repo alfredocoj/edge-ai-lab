@@ -1,0 +1,20 @@
+---
+kvm_packages:
+  - qemu-system-x86
+  - qemu-utils
+  - libvirt-daemon-system
+  - libvirt-clients
+  - virtinst
+  - bridge-utils
+  - cloud-image-utils
+  - genisoimage
+  - ovmf
+  - xsltproc
+  - python3-libvirt        # required by the community.libvirt modules
+  - python3-lxml
+  - virt-top               # live per-VM CPU/memory view
+  - libguestfs-tools       # virt-df, virt-cat, guestfish
+
+# Set to false if the bridge already exists (e.g. created during install).
+kvm_create_bridge: true
+kvm_bridge_name: br0

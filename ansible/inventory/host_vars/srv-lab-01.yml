@@ -1,0 +1,4 @@
+---
+# Physical host specifics. Everything else comes from group_vars.
+lab_physical_cores: 4
+lab_ram_mb: 16384

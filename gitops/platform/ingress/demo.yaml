@@ -1,0 +1,22 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: demo
+  namespace: platform
+  annotations:
+    cert-manager.io/cluster-issuer: lab-ca
+    traefik.ingress.kubernetes.io/router.middlewares: platform-lab-headers@kubernetescrd
+spec:
+  tls:
+    - hosts: [demo.lab.internal]
+      secretName: demo-tls
+  rules:
+    - host: demo.lab.internal
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: demo
+                port: { number: 80 }

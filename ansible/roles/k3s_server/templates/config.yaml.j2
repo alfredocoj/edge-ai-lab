@@ -1,0 +1,20 @@
+# Managed by Ansible — role k3s_server.
+{% for key, value in k3s_server_flags.items() %}
+{% if value is string %}
+{{ key }}: "{{ value }}"
+{% elif value is boolean %}
+{{ key }}: {{ value | lower }}
+{% elif value is number %}
+{{ key }}: {{ value }}
+{% elif value is sequence %}
+{{ key }}:
+{% for item in value %}
+  - "{{ item }}"
+{% endfor %}
+{% else %}
+{{ key }}:
+{% for k, v in value.items() %}
+  {{ k }}: {{ v }}
+{% endfor %}
+{% endif %}
+{% endfor %}

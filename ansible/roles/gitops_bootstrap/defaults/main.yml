@@ -1,0 +1,14 @@
+---
+# Secrets for the lab, generated once on the control node and reused afterwards.
+lab_secrets_file: "{{ lookup('env', 'HOME') }}/.lab-secrets.yml"
+lab_secrets_generate: true
+
+# Namespace/Secret pair consumed by the External Secrets `ClusterSecretStore`.
+lab_secrets_namespace: secrets
+lab_secrets_name: lab-secrets
+
+# Must match the umbrella repository (charts/lab-root).
+argocd_namespace: argo-cd
+argocd_release: argo-cd
+argocd_ingress_host: "argocd.{{ lab_domain }}"
+gitops_checkout_dir: /opt/gitops

@@ -1,0 +1,4 @@
+---
+cilium_namespace: kube-system
+cilium_release: cilium
+cilium_wait_timeout: 300

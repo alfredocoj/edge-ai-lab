@@ -1,0 +1,38 @@
+---
+# ---------------------------------------------------------------------------
+# Pinned versions. This is the ONLY place to bump anything.
+# Verify with `helm search repo <chart> --versions` before changing.
+# ---------------------------------------------------------------------------
+k3s_version: "v1.32.3+k3s1"
+k3s_channel: stable
+
+helm_version: "v3.17.2"
+
+cilium_version: "1.17.2"
+cert_manager_version: "v1.17.1"
+kyverno_version: "3.4.1"
+external_secrets_version: "0.14.2"
+traefik_version: "34.1.0"
+victoria_metrics_stack_version: "0.38.0"
+opencost_version: "1.42.2"
+cnpg_version: "0.24.0"
+strimzi_version: "0.45.0"
+trivy_operator_version: "0.24.0"
+
+# Argo CD itself is versioned in the umbrella repo (charts/argo-cd/Chart.yaml).
+argocd_cli_version: "v2.14.7"
+k9s_version: "v0.40.10"
+
+# Image tags (must be immutable, never "latest").
+minio_tag: "RELEASE.2025-02-07T23-21-09Z"
+mc_tag: "RELEASE.2025-02-08T19-14-21Z"
+valkey_tag: "8.0.2"
+elasticmq_tag: "1.6.11"
+mailpit_tag: "v1.21.8"
+ntfy_tag: "v2.11.0"
+keycloak_tag: "26.1.3"
+litellm_tag: "v1.63.11-stable"
+postgres_version: "17"
+
+# LLM (Jetson). Bump llama_ref deliberately; it is compiled from source.
+llama_ref: "b7812"

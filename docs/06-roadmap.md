@@ -11,7 +11,7 @@ No phase starts before the previous one is green.
 - Inventory hardware: CPU (`vmx`/`svm` flags), RAM, disks (`lsblk -o NAME,SIZE,MODEL,ROTA`), NIC, UEFI.
 - Confirm which device is the 250 GB SSD and which is the 1 TB HDD; confirm the HDD is not the boot disk.
 - Verify the Jetson: `dpkg-query -W nvidia-jetpack`, `cat /etc/nv_tegra_release`, `lsblk` (NVMe?).
-- Create the four DHCP reservations (`.10 .11 .12 .20`) and exclude `.30–.49` from the pool.
+- Create the four DHCP reservations (`.10 .11 .12 .70`) and exclude `.30–.49` from the pool.
 - Install Tailscale and record the tailnet name.
 - Freeze versions in `ansible/group_vars/all/versions.yml`.
 
@@ -64,7 +64,7 @@ No phase starts before the previous one is green.
 **Acceptance**
 - [ ] `kubectl get nodes -o wide` → **2 nodes** `Ready`, both `amd64`.
 - [ ] `kubectl run nettest --image=nicolaka/netshoot -- curl -s http://kubernetes.default` OK.
-- [ ] A pod in `w-01` reaches `http://192.168.1.20:8080` (or gets a clean connection refused before
+- [ ] A pod in `w-01` reaches `http://192.168.1.70:8080` (or gets a clean connection refused before
       the LLM exists — proving routing works).
 - [ ] `kubectl get netpol -A` works and a default-deny policy actually blocks traffic.
 - [ ] `local-path` PVC and NFS `ReadWriteMany` PVC both mount and persist across pod restarts.
@@ -136,14 +136,14 @@ No phase starts before the previous one is green.
 - Role `llm_runtime`: compile `llama.cpp` with CUDA `sm_87`, install to `/opt/llama`, templated
   `llama-server.service`, models in `/opt/models` with `sha256` verification, `models.yaml` in
   `ansible/group_vars/jetson.yml`.
-- Selectorless Service `llama.ai.svc` + `Endpoints` pinned to `192.168.1.20:8080`, plus a Cilium
+- Selectorless Service `llama.ai.svc` + `Endpoints` pinned to `192.168.1.70:8080`, plus a Cilium
   egress policy that only LiteLLM matches.
 - `LiteLLM` (in the cluster) + Valkey cache + Langfuse + virtual keys.
 - OpenCode config versioned in `docs/03-llm.md` + `make llm-key` + `make llm-verify`.
 
 **Acceptance**
 - [ ] `systemctl status llama-server` active on the Jetson and survives a reboot.
-- [ ] `curl http://192.168.1.20:8080/health` OK; `tegrastats` shows GPU > 90% during inference.
+- [ ] `curl http://192.168.1.70:8080/health` OK; `tegrastats` shows GPU > 90% during inference.
 - [ ] `curl https://llm.lab.internal/v1/models` lists `lab-fast`, `lab-deep`, `lab-embed`.
 - [ ] OpenCode completes a real coding task using `lab/lab-fast`.
 - [ ] ≥ 15 tok/s on the `fast` profile; Langfuse records tokens/latency/cost per request.

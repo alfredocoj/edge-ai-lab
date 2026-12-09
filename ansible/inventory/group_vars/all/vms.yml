@@ -1,0 +1,38 @@
+---
+# ---------------------------------------------------------------------------
+# VM definitions. Changing memory here requires rebooting the VM.
+# MAC addresses are fixed so router reservations survive a VM rebuild.
+# ---------------------------------------------------------------------------
+lab_vms:
+  - name: k8s-cp-01
+    hostname: k8s-cp-01
+    ip: 192.168.1.51
+    mac: "52:54:00:1a:00:01"
+    vcpus: 2
+    memory_mb: 4096
+    disk_gb: 40
+    k3s_role: server
+  - name: k8s-w-01
+    hostname: k8s-w-01
+    ip: 192.168.1.52
+    mac: "52:54:00:1a:00:02"
+    vcpus: 2
+    memory_mb: 4608
+    disk_gb: 80
+    k3s_role: agent
+  - name: k8s-w-02
+    hostname: k8s-w-02
+    ip: 192.168.1.53
+    mac: "52:54:00:1a:00:03"
+    vcpus: 2
+    memory_mb: 4608
+    disk_gb: 80
+    k3s_role: agent
+
+lab_vm_image_url: "https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-amd64.qcow2"
+lab_vm_image_name: "debian-13-genericcloud-amd64.qcow2"
+lab_vm_bridge: br0
+lab_vm_os_variant: debian12
+# /var is only ~6 GB on this host, so VM disks live on /home (it has the free space)
+lab_vm_images_dir: /home/libvirt/images
+lab_vm_pool_name: default

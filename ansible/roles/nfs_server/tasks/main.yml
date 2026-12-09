@@ -1,0 +1,43 @@
+---
+- name: Install the NFS server
+  ansible.builtin.apt:
+    name: nfs-kernel-server
+    state: present
+
+- name: Warn when /srv is not on the HDD
+  ansible.builtin.debug:
+    msg: >-
+      WARNING: /srv is not a separate mountpoint. Mount the 1 TB HDD at /srv
+      (see docs/06-roadmap.md, P1) before storing data — otherwise NFS and
+      backups are written to the SSD.
+  when: "'/srv' not in ansible_mounts | map(attribute='mount') | list"
+
+- name: Create the export and backup directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: nobody
+    group: nogroup
+    mode: "0777"
+  loop:
+    - "{{ lab_nfs_export }}"
+    - "{{ lab_backup_dir }}"
+
+- name: Export the Kubernetes volume root
+  ansible.builtin.template:
+    src: exports.j2
+    dest: /etc/exports
+    mode: "0644"
+  notify: Re-export filesystems
+
+- name: Enable and start NFS
+  ansible.builtin.systemd:
+    name: nfs-server
+    enabled: true
+    state: started
+
+- name: Ensure the export root is writable by the provisioner
+  ansible.builtin.file:
+    path: "{{ lab_nfs_export }}"
+    state: directory
+    mode: "0777"

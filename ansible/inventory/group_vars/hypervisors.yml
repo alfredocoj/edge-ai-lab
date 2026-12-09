@@ -1,0 +1,15 @@
+---
+# Hypervisor settings
+lab_vg_name: vg_lab
+lab_thin_pool_name: vmthin
+lab_hdd_mount: /srv
+lab_nfs_export: /srv/nfs/k8s
+lab_backup_dir: /srv/backup
+lab_thin_pool_percent_alert: 80
+
+# Kernel tuning for a KVM host
+lab_sysctl:
+  net.ipv4.ip_forward: 1
+  vm.swappiness: 10
+  vm.max_map_count: 262144
+  fs.inotify.max_user_instances: 512

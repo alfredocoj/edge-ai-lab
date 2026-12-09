@@ -71,7 +71,7 @@ ssh k8s-w-01 'sudo crictl rmi --prune; sudo journalctl --vacuum-size=200M'
 ```bash
 ssh jetson-01 'systemctl status llama-server; journalctl -u llama-server -n 200 --no-pager'
 ssh jetson-01 'free -m; tegrastats --interval 1000 | head -5'
-curl -s http://192.168.1.20:8080/health; curl -s http://192.168.1.20:8080/v1/models
+curl -s http://192.168.1.70:8080/health; curl -s http://192.168.1.70:8080/v1/models
 kubectl -n ai logs deploy/litellm --tail=50   # cluster side
 ```
 
@@ -82,7 +82,7 @@ kubectl -n ai logs deploy/litellm --tail=50   # cluster side
 | `Address already in use` | orphan instance | `pkill -f llama-server` then `systemctl start llama-server` |
 | sudden slowdown | thermal throttling / `nvpmodel` at 15 W | `nvpmodel -m 0 && jetson_clocks` |
 | 1–3 tok/s | model offloading (not enough RAM) | wrong profile; go back to 4B |
-| 502 from LiteLLM | Jetson off the network / firewall | `ping` + `nc -zv 192.168.1.20 8080` |
+| 502 from LiteLLM | Jetson off the network / firewall | `ping` + `nc -zv 192.168.1.70 8080` |
 
 **Profile switch:** edit `llama_models` in `ansible/group_vars/jetson.yml` and run
 `ansible-playbook playbooks/jetson.yml --tags llm` (the role restarts the service with the new
