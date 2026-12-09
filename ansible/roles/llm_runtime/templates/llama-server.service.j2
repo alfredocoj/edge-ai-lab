@@ -8,8 +8,8 @@ Wants=network-online.target jetson-perf.service
 Type=simple
 User={{ llama_service_user }}
 Group={{ llama_service_user }}
-# Jetson GPU devices (/dev/nvmap, /dev/nvhost-*) are root:video 0660
-SupplementaryGroups=video
+# CUDA needs both: /dev/nvmap and nvhost-* are root:video, /dev/dri/renderD128 is root:render
+SupplementaryGroups=video render
 EnvironmentFile=/etc/llama/env
 WorkingDirectory={{ llama_models_dir }}
 ExecStart={{ llama_bin_dir }}/llama-server \

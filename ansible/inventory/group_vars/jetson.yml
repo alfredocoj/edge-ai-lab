@@ -12,6 +12,11 @@ jetson_firewall_rules:
   - { port: 8080, source: "192.168.1.52/32", comment: "k8s-w-01" }
   - { port: 8080, source: "192.168.1.53/32", comment: "k8s-w-02" }
   - { port: 8080, source: "{{ lab_host_ip }}/32", comment: "hypervisor smoke tests" }
+  # Workstations, 192.168.1.220-249 (written as CIDR blocks that cover exactly that range)
+  - { port: 8080, source: "192.168.1.220/30", comment: "workstations .220-.223" }
+  - { port: 8080, source: "192.168.1.224/28", comment: "workstations .224-.239" }
+  - { port: 8080, source: "192.168.1.240/29", comment: "workstations .240-.247" }
+  - { port: 8080, source: "192.168.1.248/31", comment: "workstations .248-.249" }
 
 llama_install_dir: /opt/llama
 llama_models_dir: /opt/models
